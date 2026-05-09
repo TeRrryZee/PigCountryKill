@@ -1,0 +1,15 @@
+# 编译产物
+*.exe
+*.o
+*.obj
+
+# IDE
+.vscode/
+.idea/
+
+# 头脑风暴临时文件
+.superpowers/
+
+# 系统文件
+Thumbs.db
+desktop.ini
