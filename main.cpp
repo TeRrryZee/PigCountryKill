@@ -11,6 +11,8 @@
 #include <windows.h>
 
 #include "app_state.h"
+#include "betting_system.h"
+#include "betting_round.h"
 
 // 全局 AppState 指针（被所有模块共享）
 AppState* g_app = nullptr;
@@ -23,6 +25,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     // 创建全局状态
     AppState app;
     g_app = &app;
+
+    // 加载持久数据
+    g_app->playerCoins = SettlementManager::loadBalance();
+    SettlementManager::loadStats(g_app->charWins, g_app->charGames, g_app->charSurvive, g_app->charKills,
+        g_app->charDamage, g_app->charRounds, g_app->charCards,
+        g_app->redWins, g_app->blueWins, g_app->totalGames);
+    // 经典模式启动（按 T 切换斗猪猪，D 切换开发模式）
 
     // 注册主窗口类
     WNDCLASSEXW wc = { sizeof(wc) };

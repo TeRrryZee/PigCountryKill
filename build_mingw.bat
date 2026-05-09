@@ -23,8 +23,8 @@ if "%GPP%"=="" (
 )
 
 echo 使用编译器: %GPP%
-set "OUTEXE=PigCountryKill_v1.5.exe"
-"%GPP%" -O2 -std=c++17 main.cpp game_engine.cpp ai_engine.cpp ui_render.cpp ui_window.cpp -lgdiplus -lcomctl32 -mwindows -municode -static -o "%OUTEXE%"
+set "OUTEXE=PigCountryKill_v1.71.exe"
+"%GPP%" -O2 -std=c++17 -fexec-charset=UTF-8 -finput-charset=UTF-8 main.cpp game_engine.cpp ai_engine.cpp ui_render.cpp ui_window.cpp characters.cpp team_battle.cpp betting_system.cpp betting_round.cpp commentary.cpp settlement.cpp -lgdiplus -lcomctl32 -mwindows -municode -static -o "%OUTEXE%"
 if %ERRORLEVEL% EQU 0 (
     echo.
     echo ========================================

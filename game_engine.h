@@ -6,6 +6,7 @@
 #include <ctime>
 #include <algorithm>
 #include "cards.h"
+#include "characters.h"
 
 class AIBrain;
 
@@ -34,7 +35,9 @@ inline const char* identityName(Identity id) {
 struct Player {
     int  id = 0;
     Identity identity = ID_ZP;
+    PigCharacter character = CHAR_NONE;
     bool alive        = true;
+    bool flipped      = false;
     int  hp           = MAX_HP;
     int  maxHp        = MAX_HP;
     bool is_loyal     = false;
@@ -51,6 +54,30 @@ struct Player {
     // 延时锦囊
     unsigned char delayed = 0xFF;    // 判定区 (乐不思蜀/闪电)
     int kill_used = 0;
+
+    // ---- 技能状态 ----
+    int  damage_dealt  = 0;   // 本回合造成伤害次数
+    int  damage_taken  = 0;   // 本回合受到伤害次数
+    int  skill_draws   = 0;   // 脆皮猪受伤摸牌计数（每回合限2）
+    bool first_peach   = true;// 舔芋猪-真香（本回合首次用桃）
+    int  turn_count    = 0;   // 早八猪回合计数
+    bool cannot_kill   = false;// 导员猪-请假条目标禁杀
+    bool baofojiao_used= false;// 期末猪-抱佛脚是否发动
+    bool shijiahao_used= false;// 嘉豪猪-是嘉豪每轮限一次
+    bool jiaxin_used   = false;// 嘉欣猪-叫错了每回合限一次
+    bool qingjia_used  = false;// 导员猪-请假条每回合限一次
+    bool kousha_heal   = false;// 饿饿猪-干饭标记（此杀为桃转化，命中回血）
+    bool kousha_undodge= false;// 羽球猪-扣杀标记（此杀不可闪）
+    bool round_start_draw = false;// 导员猪-收到每轮摸1标记
+
+    // ---- 新卡牌机制 ----
+    bool wine_buff        = false;  // 酒: 下一张杀伤害+1
+    unsigned char chained_with = 0xFF;  // 铁索连环: 连锁对象ID (0xFF=无)
+    // ---- 统计数据（跨回合累积） ----
+    int  accumKills   = 0;
+    int  accumDamage  = 0;
+    int  accumCards   = 0;
+    int  accumRounds  = 0;
 };
 
 // ==================== 动作信息 ====================
@@ -73,6 +100,8 @@ struct ActionInfo {
 // ==================== 游戏引擎 ====================
 class GameEngine {
 public:
+    enum Phase { PHASE_START, PHASE_DRAW, PHASE_PLAY, PHASE_END };
+
     GameEngine();
     ~GameEngine();
 
@@ -94,11 +123,25 @@ public:
 
     // AI 集成
     void setAIBrain(AIBrain* brain) { m_brain = brain; }
+    void log(const std::string& s);    // 公开给AI使用
     int  findTargetFallback(int pid);       // 旧 AI 目标选择（公开给 AIBrain 桩）
     bool useWuxieFallback(int start, int target, bool help); // 旧 AI 无懈可击决策
 
+    // 供 TeamBattleEngine 使用的公开接口
+    void setCurrentPlayer(int id) { m_currentPlayer = id; }
+    void setPhase(Phase p) { m_phase = p; m_drawCount = 0; m_handIdx = 0; }
+    Player& playerRef(int i) { return m_players[i-1]; }
+    void setPlayerCount(int n) { m_n = n; m_players.resize(n); }
+    void forceGameOver(bool over, const std::string& result) { m_gameOver = over; m_gameResult = result; }
+    std::deque<unsigned char>& cardPile() { return m_cardPile; }
+    std::deque<unsigned char>& discardPile() { return m_discardPile; }
+    void clearLog() { m_log.clear(); }
+    void clearAiPlan() { m_aiPlan.clear(); }
+    Phase currentPhase() const { return m_phase; }
+    int countAllCards() const;  // 验证牌总数=162
+    void loadCustomDeck();      // 从牌组.txt加载自定义牌组
+
 private:
-    void log(const std::string& s);
     void buildDeck();            // 构建104张牌堆并洗牌
     unsigned char drawOne();     // 从牌堆摸1张
     bool isAlive(int id) const;
@@ -107,7 +150,7 @@ private:
     void drawCard(int pid, int cnt);
 
     // 距离
-    int  distance(int a, int b) const;
+    int  distance(int a, int b);
 
     // 目标选择
     int  findTarget(int pid);  // 旧 AI（向后兼容）
@@ -130,9 +173,25 @@ private:
     void placeDelayed(int target, unsigned char cardId);
     bool checkDelayed(int pid);
 
+    // 技能钩子
+    void onRoundStart();
+    void onTurnStart(int pid);
+    bool onDrawPhase(int pid, int& drawCount);
+    void onPlayPhase(int pid);
+    bool onTargeting(int from, int to, unsigned char cardId);
+    void onBeforeDamage(int from, int to, int& dmg);
+    void onAfterDamage(int from, int to, int dmg);
+    void onPlayerDying(int killer, int dead);
+    void onTurnEnd(int pid);
+    void onDistanceCheck(int a, int b, int& dist);
+    void onHeal(int pid, int& amount);
+    void resetTurnFlags(int pid);
+    void resetRoundFlags();
+
     // 出牌
     ActionInfo playOneCard(int pid);
     ActionInfo playKill(int pid, unsigned char cardId);
+    ActionInfo playKillTargeted(int pid, unsigned char cardId, int target);
     ActionInfo playEquipment(int pid, unsigned char cardId);
     void replaceEquipment(int pid, unsigned char cardId);
     ActionInfo executeCardDecision(int pid, unsigned char card, int target);
@@ -150,7 +209,6 @@ private:
     bool m_gameOver      = false;
     std::string m_gameResult;
 
-    enum Phase { PHASE_START, PHASE_DRAW, PHASE_PLAY, PHASE_END };
     Phase m_phase     = PHASE_START;
     int   m_drawCount = 0;
     int   m_handIdx   = 0;

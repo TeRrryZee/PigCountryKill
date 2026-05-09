@@ -13,7 +13,8 @@
 struct MiniPlayer {
     int id, hp, maxHp;
     Identity identity;
-    bool alive, is_loyal, is_rebel, is_anti_mp;
+    PigCharacter character;
+    bool alive, flipped, is_loyal, is_rebel, is_anti_mp;
     unsigned char weapon, armor, mount_p1, mount_m1, delayed;
     int kill_used;
     std::deque<unsigned char> hand;

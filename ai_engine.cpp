@@ -2,6 +2,7 @@
 //  ai_engine.cpp — AI 引擎实现 (BT + Minimax + Alpha-Beta)
 // ====================================================================
 #include "ai_engine.h"
+#include "app_state.h"
 #include "cards.h"
 #include <cmath>
 #include <algorithm>
@@ -41,6 +42,19 @@ AIBrain::AIBrain() {
 int AIBrain::findTarget(GameEngine& engine, int pid) {
     const Player& self = engine.player(pid);
     int n = engine.playerCount();
+
+    // 团队模式：只选对手
+    extern AppState* g_app;
+    if (g_app && g_app->mode == MODE_TEAM_BATTLE) {
+        Team myTeam = g_app->teamBattle.playerTeam(pid);
+        int best = 0, bestHp = 999;
+        for (int i = 1; i <= n; i++) {
+            if (i == pid || !engine.player(i).alive) continue;
+            if (g_app->teamBattle.playerTeam(i) == myTeam) continue;
+            if (engine.player(i).hp < bestHp) { bestHp = engine.player(i).hp; best = i; }
+        }
+        return best;
+    }
 
     // --- 反猪：主猪 > 忠猪 > 非反猪 ---
     if (self.identity == ID_FP) {
@@ -236,7 +250,19 @@ bool AIBrain::shouldPlayCard(GameEngine& engine, int pid,
         outTarget = pid;
         return true;
 
-    case 'L': { // 乐不思蜀
+    case 'L': // 乐不思蜀
+    case 'U': { // 兵粮寸断
+        outTarget = findTarget(engine, pid);
+        return outTarget > 0;
+    }
+    case 'Z': // 酒 — 对自己增益
+        outTarget = pid;
+        return true;
+    case 'R': { // 火攻
+        outTarget = findTarget(engine, pid);
+        return outTarget > 0;
+    }
+    case 'V': { // 铁索连环
         outTarget = findTarget(engine, pid);
         return outTarget > 0;
     }
@@ -251,7 +277,11 @@ std::deque<AIDecision> AIBrain::planTurn(GameEngine& engine, int playerId) {
     std::deque<AIDecision> plan;
     const Player& p = engine.player(playerId);
 
+    engine.log("[AI-思考] ========== 玩家" + std::to_string(playerId) + "(" + std::string(charName(engine.player(playerId).character)) + ") 开始决策 ==========");
+    engine.log("[AI-思考] 手牌:" + std::to_string(engine.player(playerId).hand.size()) + "张 HP:" + std::to_string(engine.player(playerId).hp) + "/" + std::to_string(engine.player(playerId).maxHp));
+
     if (p.hand.empty() || !p.alive) {
+        engine.log("[AI-决策] 跳过回合 (无手牌或已死亡)");
         plan.push_back({0, 0, true});
         return plan;
     }
@@ -264,7 +294,12 @@ std::deque<AIDecision> AIBrain::planTurn(GameEngine& engine, int playerId) {
     if (m_btRoot) m_btRoot->tick(bb);
     auto candidates = filterMoves(bb.candidates, playerId);
 
+    for (auto& m : candidates) {
+        engine.log("[AI-候选] " + std::string(cardName(m.card)) + " → 玩家" + std::to_string(m.to) + " 启发分:" + std::to_string((int)m.heuristicScore));
+    }
+
     if (candidates.empty()) {
+        engine.log("[AI-决策] 跳过回合 (无可用动作)");
         plan.push_back({0, 0, true});
         return plan;
     }
@@ -285,6 +320,7 @@ std::deque<AIDecision> AIBrain::planTurn(GameEngine& engine, int playerId) {
     for (auto& move : candidates) {
         GameSnapshot nextState = applyMove(baseState, move);
         float score = minimax(nextState, depth, -1e9f, 1e9f, false, playerId);
+        engine.log("[AI-评估] " + std::string(cardName(move.card)) + " → 玩家" + std::to_string(move.to) + " Minimax分:" + std::to_string((int)score));
 
         // 融合启发式分数（BT 的启发式作为先验）
         score += move.heuristicScore * 0.1f;
@@ -295,6 +331,7 @@ std::deque<AIDecision> AIBrain::planTurn(GameEngine& engine, int playerId) {
         }
     }
 
+    engine.log("[AI-决策] 最终选择: " + std::string(cardName(bestMove.card)) + " → 玩家" + std::to_string(bestMove.to) + " 总分:" + std::to_string((int)bestScore));
     plan.push_back({bestMove.card, bestMove.to, false});
     return plan;
 }
@@ -376,14 +413,15 @@ float AIBrain::minimax(GameSnapshot& state, int depth, float alpha, float beta,
             if (ct == 'P') {
                 if (actor->hp < actor->maxHp) to = actorId;
                 else continue;
-            } else if (ct == 'K' || ct == 'F' || ct == 'G' || ct == 'S' || ct == 'L') {
+            } else if (ct == 'K' || ct == 'F' || ct == 'G' || ct == 'S' || ct == 'L'
+                       || ct == 'R' || ct == 'V' || ct == 'U') {
                 // 找敌对目标（简化：第一个非友方存活玩家）
                 for (const auto& mp : state.players) {
                     if (!mp.alive || mp.id == actorId) continue;
                     if (!isAlly(actor->identity, mp.identity)) { to = mp.id; break; }
                 }
                 if (to == 0) continue;
-            } else if (ct == 'E' || ct == 'T') {
+            } else if (ct == 'E' || ct == 'T' || ct == 'Z') {
                 to = actorId;
             }
             // else: N,W,C,Y,H,B → to=0
@@ -557,6 +595,7 @@ GameSnapshot AIBrain::snapshotFromEngine(GameEngine& engine) {
         mp.weapon = p.weapon; mp.armor = p.armor;
         mp.mount_p1 = p.mount_p1; mp.mount_m1 = p.mount_m1;
         mp.delayed = p.delayed; mp.kill_used = p.kill_used;
+        mp.character = p.character; mp.flipped = p.flipped;
         mp.hand = p.hand;
         snap.players.push_back(mp);
     }
@@ -678,6 +717,25 @@ GameSnapshot AIBrain::applyMove(const GameSnapshot& state, const AIMove& move) {
         actor->delayed = move.card;
         break;
 
+    case 'Z': // 酒
+        // 下张杀伤害+1 (简化：直接评估为小正面)
+        break;
+
+    case 'R': // 火攻
+        if (target && target->alive && !target->hand.empty()) {
+            // 简化：弃1张手牌
+            target->hand.pop_front();
+        }
+        break;
+
+    case 'V': // 铁索连环
+        // 简化：不影响状态评估
+        break;
+
+    case 'U': // 兵粮寸断
+        if (target) target->delayed = move.card;
+        break;
+
     case 'E': // 装备
         if (target) {
             CardDef def = cardDef(move.card);
@@ -756,6 +814,7 @@ void AIBrain::buildBT() {
                         bb.candidates.push_back(mv);
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: 濒死自救 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -796,6 +855,7 @@ void AIBrain::buildBT() {
                         }
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: 救队友 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -844,6 +904,7 @@ void AIBrain::buildBT() {
                     mv.heuristicScore = score;
                     bb.candidates.push_back(mv);
                 }
+                bb.engine->log("[AI-BT] 触发分支: 装备 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -878,6 +939,7 @@ void AIBrain::buildBT() {
                         }
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: 延时锦囊 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -908,6 +970,7 @@ void AIBrain::buildBT() {
                         bb.candidates.push_back(mv);
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: AOE 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -942,6 +1005,7 @@ void AIBrain::buildBT() {
                         bb.candidates.push_back(mv);
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: 增益锦囊 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -970,6 +1034,7 @@ void AIBrain::buildBT() {
                         bb.candidates.push_back(mv);
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: 拆顺 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -997,6 +1062,7 @@ void AIBrain::buildBT() {
                         bb.candidates.push_back(mv);
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: 决斗 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -1028,6 +1094,7 @@ void AIBrain::buildBT() {
                         bb.candidates.push_back(mv);
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: 出杀 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
@@ -1054,6 +1121,7 @@ void AIBrain::buildBT() {
                         bb.candidates.push_back(mv);
                     }
                 }
+                bb.engine->log("[AI-BT] 触发分支: 借刀杀人 候选动作:" + std::to_string(bb.candidates.size()) + "个");
             }));
         root->children.push_back(std::move(seq));
     }
