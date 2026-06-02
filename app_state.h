@@ -12,6 +12,7 @@
 #include "game_engine.h"
 #include "cards.h"
 #include "team_battle.h"
+#include "runtime_context.h"
 #include "betting_system.h"
 #include "settlement.h"
 
@@ -42,11 +43,10 @@ struct CenterCard {
     int    lifeMs = 1400;
 };
 
-// ==================== 模式 ====================
-enum GameMode { MODE_CLASSIC, MODE_TEAM_BATTLE };
-
 // ==================== 全局状态容器 ====================
 struct AppState {
+    AppState();
+
     GameEngine engine;
 
     HWND hMain = nullptr, hBtnPlay = nullptr, hBtnStep = nullptr, hBtnReset = nullptr;
@@ -70,10 +70,11 @@ struct AppState {
     ActionInfo lastAction;
     ULONGLONG  lastActionTime = 0;
 
-    GameMode mode = MODE_CLASSIC;
-    bool     devMode = false;     // 开发者模式
-    bool     showStats = false;   // P键切换胜率面板
     TeamBattleEngine teamBattle;
+    GameRuntimeContext runtime;
+    GameMode& mode;
+    bool&     devMode;            // 开发者模式
+    bool      showStats = false;  // P键切换胜率面板
     OddsCalculator  odds;
     BattleTitle     battleTitle;
     int             playerCoins = 10000;
@@ -128,6 +129,12 @@ struct AppState {
     inline static const Color COL_GRAY    = COL_TEXT_MUTED;
     inline static const Color COL_DARK    = Color(48,  54,  61);
 };
+
+inline AppState::AppState()
+    : mode(runtime.mode),
+      devMode(runtime.devMode) {
+    runtime.teamBattle = &teamBattle;
+}
 
 extern AppState* g_app;  // 全局单例
 

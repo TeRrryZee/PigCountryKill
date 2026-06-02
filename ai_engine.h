@@ -18,6 +18,7 @@ struct MiniPlayer {
     unsigned char weapon, armor, mount_p1, mount_m1, delayed;
     int kill_used;
     std::deque<unsigned char> hand;
+    int unknownCards;
 };
 
 struct GameSnapshot {

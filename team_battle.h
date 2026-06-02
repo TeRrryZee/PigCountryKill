@@ -27,6 +27,7 @@ public:
     int  roundNumber()   const { return m_round; }
     Team winner()        const { return m_winner; }
     int  playerCount()   const { return 10; }
+    int  countAllCards() const { return m_engine.countAllCards(); }
 
     // 查询
     const Player& player(int globalId) const;

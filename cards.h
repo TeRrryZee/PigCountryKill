@@ -579,54 +579,55 @@ inline std::vector<CardDef> parseDeckFile(const char* filename) {
             bool isBlack = (currentSuit == SUIT_SPADE || currentSuit == SUIT_CLUB);
             const char* desc = "";
 
-            // Map card name to properties
-            if (cardName == "\xe6\x9d\x80") { type = 'K'; desc = "\xe5\x9f\xba\xe7\xa1\x80\xe6\x94\xbb\xe5\x87\xbb"; }  // 杀
-            else if (cardName == "\xe9\x97\xaa") { type = 'D'; desc = "\xe8\xba\xb2\xe9\x81\xbf\xe6\x9d\x80"; }  // 闪
-            else if (cardName == "\xe6\xa1\x83") { type = 'P'; desc = "\xe5\x9b\x9e1\xe4\xbd\x93\xe5\x8a\x9b/\xe6\x95\x91\xe6\xbf\x92\xe6\xad\xbb"; }  // 桃
-            else if (cardName == "\xe7\x81\xab\xe6\x9d\x80") { type = 'K'; isFire = true; desc = "\xe7\x81\xab\xe5\xb1\x9e\xe6\x80\xa7\xe6\x9d\x80"; }  // 火杀
-            else if (cardName == "\xe9\x9b\xb7\xe6\x9d\x80") { type = 'K'; isThunder = true; desc = "\xe9\x9b\xb7\xe5\xb1\x9e\xe6\x80\xa7\xe6\x9d\x80"; }  // 雷杀
-            else if (cardName == "\xe9\x85\x92") { type = 'Z'; desc = "\xe4\xb8\x8b\xe5\xbc\xa0\xe6\x9d\x80\xe4\xbc\xa4\xe5\xae\xb3+1"; }  // 酒
-            else if (cardName == "\xe7\x81\xab\xe6\x94\xbb") { type = 'R'; isFire = true; desc = "\xe7\x9b\xae\xe6\xa0\x87\xe5\xb1\x95\xe7\xa4\xba\xe6\x89\x8b\xe7\x89\x8c\xe5\xbc\x83\xe5\x90\x8c\xe8\x8a\xb1\xe8\x89\xb2"; }  // 火攻
-            else if (cardName == "\xe5\x86\xb3\xe6\x96\x97") { type = 'F'; desc = "\xe4\xba\x92\xe5\x87\xba\xe6\x9d\x80\xe6\x8b\xbc\xe7\x82\xb9"; }  // 决斗
-            else if (cardName == "\xe5\x8d\x97\xe8\x9b\xae\xe5\x85\xa5\xe4\xbe\xb5") { type = 'N'; desc = "\xe7\xbe\xa4\xe4\xbd\x93:\xe6\x89\x80\xe6\x9c\x89\xe4\xba\xba\xe5\x87\xba\xe6\x9d\x80"; }  // 南蛮入侵
-            else if (cardName == "\xe4\xb8\x87\xe7\xae\xad\xe9\xbd\x90\xe5\x8f\x91") { type = 'W'; desc = "\xe7\xbe\xa4\xe4\xbd\x93:\xe6\x89\x80\xe6\x9c\x89\xe4\xba\xba\xe5\x87\xba\xe9\x97\xaa"; }  // 万箭齐发
-            else if (cardName == "\xe6\x97\xa0\xe6\x87\x88\xe5\x8f\xaf\xe5\x87\xbb") { type = 'J'; desc = "\xe6\x8a\xb5\xe6\xb6\x88\xe9\x94\xa6\xe5\x9b\x8a\xe6\x95\x88\xe6\x9e\x9c"; }  // 无懈可击
-            else if (cardName == "\xe8\xbf\x87\xe6\xb2\xb3\xe6\x8b\x86\xe6\xa1\xa5") { type = 'G'; desc = "\xe6\x8b\x86\xe5\xaf\xb9\xe6\x96\xb91\xe5\xbc\xa0\xe7\x89\x8c"; }  // 过河拆桥
-            else if (cardName == "\xe9\xa1\xba\xe6\x89\x8b\xe7\x89\xb5\xe7\xbe\x8a") { type = 'S'; desc = "\xe8\xb7\x9d\xe7\xa6\xbb1\xe5\x86\x85\xe6\x8b\xbf\xe5\xaf\xb9\xe6\x96\xb91\xe5\xbc\xa0\xe7\x89\x8c"; }  // 顺手牵羊
-            else if (cardName == "\xe6\x97\xa0\xe4\xb8\xad\xe7\x94\x9f\xe6\x9c\x89") { type = 'C'; desc = "\xe6\x91\xb82\xe5\xbc\xa0\xe7\x89\x8c"; }  // 无中生有
-            else if (cardName == "\xe4\xba\x94\xe8\xb0\xb7\xe4\xb8\xb0\xe7\x99\xbb") { type = 'H'; desc = "\xe4\xba\xae\xe5\x87\xbaN\xe5\xbc\xa0\xe7\x89\x8c\xe4\xbe\x9d\xe6\xac\xa1\xe9\x80\x89\xe8\xb5\xb0"; }  // 五谷丰登
-            else if (cardName == "\xe6\xa1\x83\xe5\x9b\xad\xe7\xbb\x93\xe4\xb9\x89") { type = 'Y'; desc = "\xe5\x85\xa8\xe4\xbd\x93\xe5\x9b\x9e1\xe4\xbd\x93\xe5\x8a\x9b"; }  // 桃园结义
-            else if (cardName == "\xe5\x80\x9f\xe5\x88\x80\xe6\x9d\x80\xe4\xba\xba") { type = 'B'; desc = "\xe8\xae\xa9\xe8\xa3\x85\xe5\xa4\x87\xe6\xad\xa6\xe5\x99\xa8\xe8\x80\x85\xe6\x94\xbb\xe5\x87\xbb\xe7\x9b\xae\xe6\xa0\x87"; }  // 借刀杀人
-            else if (cardName == "\xe4\xb9\x90\xe4\xb8\x8d\xe6\x80\x9d\xe8\x9c\x80") { type = 'L'; desc = "\xe5\xbb\xb6\xe6\x97\xb6:\xe5\x88\xa4\xe5\xae\x9a\xe9\x9d\x9e\xe7\xba\xa2\xe6\xa1\x83\xe8\xb7\xb3\xe8\xbf\x87\xe5\x87\xba\xe7\x89\x8c"; }  // 乐不思蜀
-            else if (cardName == "\xe9\x97\xaa\xe7\x94\xb5") { type = 'T'; desc = "\xe5\xbb\xb6\xe6\x97\xb6:\xe5\x88\xa4\xe5\xae\x9a\xe9\xbb\x91\xe6\xa1\x832-9\xe5\x8f\x973\xe4\xbc\xa4\xe5\xae\xb3"; }  // 闪电
-            else if (cardName == "\xe5\x85\xb5\xe7\xb2\xae\xe5\xaf\xb8\xe6\x96\xad") { type = 'U'; desc = "\xe5\xbb\xb6\xe6\x97\xb6:\xe5\x88\xa4\xe5\xae\x9a\xe9\x9d\x9e\xe6\xa2\x85\xe8\x8a\xb1\xe8\xb7\xb3\xe8\xbf\x87\xe6\x91\xb8\xe7\x89\x8c"; }  // 兵粮寸断
-            else if (cardName == "\xe9\x93\x81\xe7\xb4\xa2\xe8\xbf\x9e\xe7\x8e\xaf") { type = 'V'; desc = "\xe8\xbf\x9e\xe9\x94\x81\xe4\xb8\xa4\xe5\x90\x8d\xe7\x8e\xa9\xe5\xae\xb6\xe5\x85\xb1\xe5\x8f\x97\xe4\xbc\xa4\xe5\xae\xb3"; }  // 铁索连环
+            // Map card name to properties. Keep these as UTF-8 text instead of
+            // \x escapes so digits in descriptions cannot be swallowed by C++ hex escapes.
+            if (cardName == "杀") { type = 'K'; desc = "基础攻击"; }
+            else if (cardName == "闪") { type = 'D'; desc = "躲避杀"; }
+            else if (cardName == "桃") { type = 'P'; desc = "回1体力/救濒死"; }
+            else if (cardName == "火杀") { type = 'K'; isFire = true; desc = "火属性杀"; }
+            else if (cardName == "雷杀") { type = 'K'; isThunder = true; desc = "雷属性杀"; }
+            else if (cardName == "酒") { type = 'Z'; desc = "下张杀伤害+1"; }
+            else if (cardName == "火攻") { type = 'R'; isFire = true; desc = "目标展示手牌弃同花色"; }
+            else if (cardName == "决斗") { type = 'F'; desc = "互出杀拼点"; }
+            else if (cardName == "南蛮入侵") { type = 'N'; desc = "群体:所有人出杀"; }
+            else if (cardName == "万箭齐发") { type = 'W'; desc = "群体:所有人出闪"; }
+            else if (cardName == "无懈可击") { type = 'J'; desc = "抵消锦囊效果"; }
+            else if (cardName == "过河拆桥") { type = 'G'; desc = "拆对方1张牌"; }
+            else if (cardName == "顺手牵羊") { type = 'S'; desc = "距离1内拿对方1张牌"; }
+            else if (cardName == "无中生有") { type = 'C'; desc = "摸2张牌"; }
+            else if (cardName == "五谷丰登") { type = 'H'; desc = "亮出N张牌依次选走"; }
+            else if (cardName == "桃园结义") { type = 'Y'; desc = "全体回1体力"; }
+            else if (cardName == "借刀杀人") { type = 'B'; desc = "让装备武器者攻击目标"; }
+            else if (cardName == "乐不思蜀") { type = 'L'; desc = "延时:判定非红桃跳过出牌"; }
+            else if (cardName == "闪电") { type = 'T'; desc = "延时:判定黑桃2-9受3伤害"; }
+            else if (cardName == "兵粮寸断") { type = 'U'; desc = "延时:判定非梅花跳过摸牌"; }
+            else if (cardName == "铁索连环") { type = 'V'; desc = "连锁两名玩家共受伤害"; }
             // Equipment
-            else if (cardName == "\xe8\xaf\xb8\xe8\x91\x9b\xe8\xbf\x9e\xe5\xbc\xa9") { type = 'E'; range = 1; desc = "\xe6\xad\xa6\xe5\x99\xa8[1]\xe6\x97\xa0\xe9\x99\x90\xe5\x87\xba\xe6\x9d\x80"; }  // 诸葛连弩
-            else if (cardName == "\xe9\xba\x92\xe9\xba\x9f\xe5\xbc\x93") { type = 'E'; range = 5; desc = "\xe6\xad\xa6\xe5\x99\xa8[5]\xe6\x9d\x80\xe4\xb8\xad\xe5\x8f\xaf\xe6\x8b\x86\xe5\x9d\x90\xe9\xaa\x91"; }  // 麒麟弓
-            else if (cardName == "\xe6\x9c\xb1\xe9\x9b\x80\xe7\xbe\xbd\xe6\x89\x87") { type = 'E'; range = 4; desc = "\xe6\xad\xa6\xe5\x99\xa8[4]\xe7\x81\xab\xe6\x9d\x80\xe4\xb8\x8d\xe5\x8f\xaf\xe9\x97\xaa\xe9\x81\xbf"; }  // 朱雀羽扇
-            else if (cardName == "\xe5\x8f\xa4\xe9\x94\xad\xe5\x88\x80") { type = 'E'; range = 2; desc = "\xe6\xad\xa6\xe5\x99\xa8[2]\xe7\x9b\xae\xe6\xa0\x87\xe7\xa9\xba\xe6\x89\x8b\xe7\x89\x8c\xe4\xbc\xa4\xe5\xae\xb3+1"; }  // 古锭刀
-            else if (cardName == "\xe5\xaf\x92\xe5\x86\xb0\xe5\x89\x91") { type = 'E'; range = 2; desc = "\xe6\xad\xa6\xe5\x99\xa8[2]\xe5\xbc\x832\xe7\x89\x8c\xe9\x98\xb2\xe9\x97\xaa"; }  // 寒冰剑
-            else if (cardName == "\xe9\x9b\x8c\xe9\x9b\x84\xe5\x8f\x8c\xe8\x82\xa1\xe5\x89\x91") { type = 'E'; range = 2; desc = "\xe6\xad\xa6\xe5\x99\xa8[2]\xe5\xbc\x82\xe6\x80\xa7\xe5\x87\xba\xe6\x9d\x80\xe5\xaf\xb9\xe6\x96\xb9\xe5\xbc\x83\xe7\x89\x8c\xe6\x88\x96\xe4\xbd\xa0\xe6\x91\xb8\xe7\x89\x8c"; }  // 雌雄双股剑
-            else if (cardName == "\xe9\x9d\x92\xe9\xbe\x99\xe5\x81\x83\xe6\x9c\x88\xe5\x88\x80") { type = 'E'; range = 3; desc = "\xe6\xad\xa6\xe5\x99\xa8[3]\xe6\x9d\x80\xe8\xa2\xab\xe9\x97\xaa\xe5\x8f\xaf\xe8\xbf\xbd\xe5\x88\x80"; }  // 青龙偃月刀
-            else if (cardName == "\xe4\xb8\x88\xe5\x85\xab\xe8\x9b\x87\xe7\x9f\x9b") { type = 'E'; range = 3; desc = "\xe6\xad\xa6\xe5\x99\xa8[3]2\xe5\xbc\xa0\xe7\x89\x8c\xe5\xbd\x93\xe6\x9d\x80"; }  // 丈八蛇矛
-            else if (cardName == "\xe8\xb4\xaf\xe7\x9f\xb3\xe6\x96\xa7") { type = 'E'; range = 3; desc = "\xe6\xad\xa6\xe5\x99\xa8[3]\xe6\x9d\x80\xe8\xa2\xab\xe9\x97\xaa\xe5\x8f\xaf\xe5\xbc\x832\xe5\xbc\xba\xe4\xbc\xa4"; }  // 贯石斧
-            else if (cardName == "\xe6\x96\xb9\xe5\xa4\xa9\xe7\x94\xbb\xe6\x88\x9f") { type = 'E'; range = 4; desc = "\xe6\xad\xa6\xe5\x99\xa8[4]\xe6\x9c\x80\xe5\x90\x8e\xe6\x89\x8b\xe7\x89\x8c\xe6\x9d\x80\xe5\x8f\xaf\xe6\x89\x933\xe7\x9b\xae\xe6\xa0\x87"; }  // 方天画戟
-            else if (cardName == "\xe9\x9d\x92\xe9\x87\xa9\xe5\x89\x91") { type = 'E'; range = 2; desc = "\xe6\xad\xa6\xe5\x99\xa8[2]\xe6\x97\xa0\xe8\xa7\x86\xe9\x98\xb2\xe5\x85\xb7"; }  // 青釭剑
+            else if (cardName == "诸葛连弩") { type = 'E'; range = 1; desc = "武器[1]无限出杀"; }
+            else if (cardName == "麒麟弓") { type = 'E'; range = 5; desc = "武器[5]杀中可拆坐骑"; }
+            else if (cardName == "朱雀羽扇") { type = 'E'; range = 4; desc = "武器[4]火杀不可闪避"; }
+            else if (cardName == "古锭刀") { type = 'E'; range = 2; desc = "武器[2]目标空手牌伤害+1"; }
+            else if (cardName == "寒冰剑") { type = 'E'; range = 2; desc = "武器[2]弃2牌防闪"; }
+            else if (cardName == "雌雄双股剑") { type = 'E'; range = 2; desc = "武器[2]异性出杀对方弃牌或你摸牌"; }
+            else if (cardName == "青龙偃月刀") { type = 'E'; range = 3; desc = "武器[3]杀被闪可追刀"; }
+            else if (cardName == "丈八蛇矛") { type = 'E'; range = 3; desc = "武器[3]2张牌当杀"; }
+            else if (cardName == "贯石斧") { type = 'E'; range = 3; desc = "武器[3]杀被闪可弃2强伤"; }
+            else if (cardName == "方天画戟") { type = 'E'; range = 4; desc = "武器[4]最后手牌杀可打3目标"; }
+            else if (cardName == "青釭剑") { type = 'E'; range = 2; desc = "武器[2]无视防具"; }
             // Armor
-            else if (cardName == "\xe5\x85\xab\xe5\x8d\xa6\xe9\x98\xb5") { type = 'E'; desc = "\xe9\x98\xb2\xe5\x85\xb7:\xe5\x88\xa4\xe5\xae\x9a\xe7\xba\xa2\xe7\x89\x8c\xe8\x87\xaa\xe5\x8a\xa8\xe6\x8c\xa1\xe6\x9d\x80"; }  // 八卦阵
-            else if (cardName == "\xe8\x97\xa4\xe7\x94\xb2") { type = 'E'; desc = "\xe9\x98\xb2\xe5\x85\xb7:\xe6\x99\xae\xe9\x80\x9a\xe6\x9d\x80\xe5\x85\x8d\xe4\xbc\xa4\xe7\x81\xab\xe6\x9d\x80+1\xe4\xbc\xa4"; }  // 藤甲
-            else if (cardName == "\xe4\xbb\x81\xe7\x8e\x8b\xe7\x9b\xbe") { type = 'E'; desc = "\xe9\x98\xb2\xe5\x85\xb7:\xe9\xbb\x91\xe8\x89\xb2\xe6\x9d\x80\xe6\x97\xa0\xe6\x95\x88"; }  // 仁王盾
-            else if (cardName == "\xe7\x99\xbd\xe9\x93\xb6\xe7\x8b\xae\xe5\xad\x90") { type = 'E'; desc = "\xe9\x98\xb2\xe5\x85\xb7:\xe8\xa3\x85\xe5\xa4\x87\xe6\x97\xb6\xe5\x9b\x9e1\xe4\xbd\x93\xe5\x8a\x9b"; }  // 白银狮子
-            else if (cardName == "\xe6\x9c\xa8\xe7\x89\x9b\xe6\xb5\x81\xe9\xa9\xac") { type = 'E'; desc = "\xe5\xae\x9d\xe7\x89\xa9:+1\xe6\x89\x8b\xe7\x89\x8c\xe4\xb8\x8a\xe9\x99\x90"; }  // 木牛流马
+            else if (cardName == "八卦阵") { type = 'E'; desc = "防具:判定红牌自动挡杀"; }
+            else if (cardName == "藤甲") { type = 'E'; desc = "防具:普通杀免伤火杀+1伤"; }
+            else if (cardName == "仁王盾") { type = 'E'; desc = "防具:黑色杀无效"; }
+            else if (cardName == "白银狮子") { type = 'E'; desc = "防具:装备时回1体力"; }
+            else if (cardName == "木牛流马") { type = 'E'; desc = "宝物:+1手牌上限"; }
             // Mounts
-            else if (cardName == "\xe8\xb5\xa4\xe5\x85\x94-1") { type = 'E'; mountDist = -1; desc = "-1\xe5\x9d\x90\xe9\xaa\x91"; }  // 赤兔-1
-            else if (cardName == "\xe7\xbb\x9d\xe5\xbd\xb1+1") { type = 'E'; mountDist = 1; desc = "+1\xe5\x9d\x90\xe9\xaa\x91"; }  // 绝影+1
-            else if (cardName == "\xe7\x9a\x84\xe5\x8d\xa2+1") { type = 'E'; mountDist = 1; desc = "+1\xe5\x9d\x90\xe9\xaa\x91"; }  // 的卢+1
-            else if (cardName == "\xe7\x88\xaa\xe9\xbb\x84\xe9\xa3\x9e\xe7\x94\xb5+1") { type = 'E'; mountDist = 1; desc = "+1\xe5\x9d\x90\xe9\xaa\x91"; }  // 爪黄飞电+1
-            else if (cardName == "\xe7\xb4\xab\xe9\xaa\x8d-1") { type = 'E'; mountDist = -1; desc = "-1\xe5\x9d\x90\xe9\xaa\x91"; }  // 紫骍-1
-            else if (cardName == "\xe9\xaa\x85\xe9\xaa\x9d+1") { type = 'E'; mountDist = 1; desc = "+1\xe5\x9d\x90\xe9\xaa\x91"; }  // 骅骝+1
-            else if (cardName == "\xe5\xa4\xa7\xe5\xae\x9b-1") { type = 'E'; mountDist = -1; desc = "-1\xe5\x9d\x90\xe9\xaa\x91"; }  // 大宛-1
+            else if (cardName == "赤兔-1") { type = 'E'; mountDist = -1; desc = "-1坐骑"; }
+            else if (cardName == "绝影+1") { type = 'E'; mountDist = 1; desc = "+1坐骑"; }
+            else if (cardName == "的卢+1") { type = 'E'; mountDist = 1; desc = "+1坐骑"; }
+            else if (cardName == "爪黄飞电+1") { type = 'E'; mountDist = 1; desc = "+1坐骑"; }
+            else if (cardName == "紫骍-1") { type = 'E'; mountDist = -1; desc = "-1坐骑"; }
+            else if (cardName == "骅骝+1") { type = 'E'; mountDist = 1; desc = "+1坐骑"; }
+            else if (cardName == "大宛-1") { type = 'E'; mountDist = -1; desc = "-1坐骑"; }
             else {
                 // Unknown card - default to basic kill
                 type = 'K'; desc = "";

@@ -2,7 +2,8 @@
 //  ai_engine.cpp — AI 引擎实现 (BT + Minimax + Alpha-Beta)
 // ====================================================================
 #include "ai_engine.h"
-#include "app_state.h"
+#include "runtime_context.h"
+#include "team_battle.h"
 #include "cards.h"
 #include <cmath>
 #include <algorithm>
@@ -44,13 +45,12 @@ int AIBrain::findTarget(GameEngine& engine, int pid) {
     int n = engine.playerCount();
 
     // 团队模式：只选对手
-    extern AppState* g_app;
-    if (g_app && g_app->mode == MODE_TEAM_BATTLE) {
-        Team myTeam = g_app->teamBattle.playerTeam(pid);
+    if (g_runtime && g_runtime->mode == MODE_TEAM_BATTLE && g_runtime->teamBattle) {
+        Team myTeam = g_runtime->teamBattle->playerTeam(pid);
         int best = 0, bestHp = 999;
         for (int i = 1; i <= n; i++) {
             if (i == pid || !engine.player(i).alive) continue;
-            if (g_app->teamBattle.playerTeam(i) == myTeam) continue;
+            if (g_runtime->teamBattle->playerTeam(i) == myTeam) continue;
             if (engine.player(i).hp < bestHp) { bestHp = engine.player(i).hp; best = i; }
         }
         return best;
@@ -551,6 +551,7 @@ float AIBrain::evaluate(const GameSnapshot& state, int perspectivePid) {
             default: score += 2.0f;
         }
     }
+    score += self.unknownCards * 2.0f;
 
     // 组件6：内奸特殊评估
     if (self.identity == ID_NJ) {
@@ -597,6 +598,7 @@ GameSnapshot AIBrain::snapshotFromEngine(GameEngine& engine) {
         mp.delayed = p.delayed; mp.kill_used = p.kill_used;
         mp.character = p.character; mp.flipped = p.flipped;
         mp.hand = p.hand;
+        mp.unknownCards = 0;
         snap.players.push_back(mp);
     }
 
@@ -688,8 +690,7 @@ GameSnapshot AIBrain::applyMove(const GameSnapshot& state, const AIMove& move) {
         break;
 
     case 'C': // 无中生有
-        actor->hand.push_back(0xFF); // 占位符：表示多了一张牌
-        actor->hand.push_back(0xFF);
+        actor->unknownCards += 2;
         break;
 
     case 'Y': // 桃园结义
@@ -699,7 +700,7 @@ GameSnapshot AIBrain::applyMove(const GameSnapshot& state, const AIMove& move) {
 
     case 'H': // 五谷丰登
         for (auto& p : ns.players)
-            if (p.alive) p.hand.push_back(0xFF);
+            if (p.alive) p.unknownCards++;
         break;
 
     case 'B': // 借刀杀人

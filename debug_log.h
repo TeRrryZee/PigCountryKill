@@ -1,4 +1,6 @@
 #pragma once
+#include <cstdio>
+
 // 诊断日志（已开启，需要关闭时把 #if 1 改成 #if 0）
 #if 1
 inline void crashLog(const char* file, int line, const char* msg) {

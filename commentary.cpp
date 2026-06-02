@@ -5,39 +5,6 @@
 // 随机选一句台词
 static const char* pick(int n, const char* lines[]) { return lines[rand() % n]; }
 
-// 获取角色梗台词
-static const char* charFlavor(PigCharacter c, int context) {
-    // context: 0=攻击 1=受伤 2=回复 3=死亡 4=得意
-    switch (c) {
-        case CHAR_CUIPI:
-            return pick(4, (const char*[]){"一碰就碎！","别碰我……啊！碎了。","好脆好脆。","碰一下就散架了！"});
-        case CHAR_TIANYU:
-            return pick(4, (const char*[]){"舔一舔，扭一扭。","芋头真香！","再泡一泡？","这颗芋头不错。"});
-        case CHAR_QIMO:
-            return pick(4, (const char*[]){"重点！这都是重点！","一周一学期，一晚一本书。","考完就忘。","别问了，我没复习。"});
-        case CHAR_DAOYUAN:
-            return pick(4, (const char*[]){"收到。","已读不回。","请假条批了。","组织纪律性！"});
-        case CHAR_YUQIU:
-            return pick(4, (const char*[]){"姿势一百分，落点零分。","又菜又爱玩！","看我扣杀——诶？","下网了……"});
-        case CHAR_QINGZHONG:
-            return pick(4, (const char*[]){"举重若轻！","避重就轻？不。","拎不清了！","轻重自知。"});
-        case CHAR_JIAHAO:
-            return pick(4, (const char*[]){"是嘉豪！不是家豪！","你叫对了吗？","名字都叫不对？","嘉豪，谢谢。"});
-        case CHAR_JIAXIN:
-            return pick(4, (const char*[]){"我不是嘉豪！","你俩能不能别整天被认错。","叫错了，罚你！","看清楚名字。"});
-        case CHAR_KUNKUN:
-            return pick(4, (const char*[]){"zzzZZZ……","别吵，再睡五分钟。","电量1%……","啊？点名了？"});
-        case CHAR_EE:
-            return pick(4, (const char*[]){"又饿了。","吃饱了才有力气打架！","今日第八餐。","干饭时间到！"});
-        case CHAR_ZAOBA:
-            return pick(4, (const char*[]){"起床气攒满了！","怨气比鬼重。","七点五十了！","谁也别惹我。"});
-        case CHAR_DAGONG:
-            return pick(4, (const char*[]){"再拼一单就下班。","没得感情的牛马。","活全归我。","天怎么亮了？"});
-        default:
-            return "";
-    }
-}
-
 std::string BattleCommentary::cardDesc(unsigned char cardId) {
     if (cardId == 0) return "";
     const char* name = cardName(cardId);

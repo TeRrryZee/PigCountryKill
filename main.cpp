@@ -11,11 +11,13 @@
 #include <windows.h>
 
 #include "app_state.h"
+#include "runtime_context.h"
 #include "betting_system.h"
 #include "betting_round.h"
 
 // 全局 AppState 指针（被所有模块共享）
 AppState* g_app = nullptr;
+GameRuntimeContext* g_runtime = nullptr;
 
 // 窗口过程（在 ui_window.cpp 中实现）
 extern LRESULT CALLBACK mainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -25,6 +27,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     // 创建全局状态
     AppState app;
     g_app = &app;
+    g_runtime = &app.runtime;
 
     // 加载持久数据
     g_app->playerCoins = SettlementManager::loadBalance();

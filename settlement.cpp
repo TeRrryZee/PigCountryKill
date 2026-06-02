@@ -75,13 +75,15 @@ BattleTitle SettlementManager::generateTitle(Team winner,
                                              const PigCharacter red[5], const PigCharacter blue[5],
                                              int roundNum, const std::vector<std::string>& battleLog) {
     BattleTitle bt;
+    (void)red;
+    (void)blue;
 
     const char* winnerName = (winner == TEAM_RED) ? "红队" : "蓝队";
     const char* loserName  = (winner == TEAM_RED) ? "蓝队" : "红队";
 
     // 分析战报日志找关键事件
     bool cuipiDied = false, yuqiuMissed = false;
-    int killCount = 0, healCount = 0;
+    int killCount = 0;
     std::string lastKiller;
 
     for (const auto& line : battleLog) {
@@ -91,8 +93,6 @@ BattleTitle SettlementManager::generateTitle(Team winner,
             yuqiuMissed = true;
         if (line.find("受到") != std::string::npos && line.find("伤害") != std::string::npos)
             killCount++;
-        if (line.find("回复") != std::string::npos)
-            healCount++;
     }
 
     // 模板选择

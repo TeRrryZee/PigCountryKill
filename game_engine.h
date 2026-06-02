@@ -145,6 +145,10 @@ private:
     void buildDeck();            // 构建104张牌堆并洗牌
     unsigned char drawOne();     // 从牌堆摸1张
     bool isAlive(int id) const;
+    bool isTeamBattleMode() const;
+    bool sameTeam(int a, int b) const;
+    bool isHostileTarget(int actor, int target) const;
+    int  resolveHostileTarget(int actor, int preferredTarget);
     int  nextAlive(int now) const;
     void checkWin();
     void drawCard(int pid, int cnt);

@@ -1,4 +1,5 @@
 # 编译产物
+build/
 *.exe
 *.o
 *.obj
@@ -6,9 +7,18 @@
 # IDE
 .vscode/
 .idea/
+.DS_Store
 
 # 头脑风暴临时文件
 .superpowers/
+
+# Codex/Agent 本地配置
+.agents/
+.codex/
+
+# 测试缓存
+__pycache__/
+*.py[cod]
 
 # 系统文件
 Thumbs.db

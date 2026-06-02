@@ -118,9 +118,9 @@ struct CharacterDef {
     const char* title;
     const char* skill1Name;
     const char* skill1Desc;
-    const char* skill2Name;
-    const char* skill2Desc;
-    int baseHp;
+    const char* skill2Name = "";
+    const char* skill2Desc = "";
+    int baseHp = 4;
 };
 
 extern const CharacterDef CHAR_DEFS[13];
