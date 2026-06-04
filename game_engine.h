@@ -2,20 +2,8 @@
 #include <vector>
 #include <deque>
 #include <string>
-#include <cstdlib>
-#include <ctime>
-#include <algorithm>
 #include "cards.h"
 #include "characters.h"
-
-class AIBrain;
-
-// AI 决策结构（GameEngine 需要完整定义）
-struct AIDecision {
-    unsigned char card = 0;
-    int target = 0;
-    bool skip = false;
-};
 
 const int MAX_HP = 4;
 
@@ -103,7 +91,6 @@ public:
     enum Phase { PHASE_START, PHASE_DRAW, PHASE_PLAY, PHASE_END };
 
     GameEngine();
-    ~GameEngine();
 
     void initRandom();
     void initFixed(int playerCount);
@@ -121,11 +108,7 @@ public:
     const std::vector<Player>& players() const { return m_players; }
     const std::vector<std::string>& recentLog() const { return m_log; }
 
-    // AI 集成
-    void setAIBrain(AIBrain* brain) { m_brain = brain; }
-    void log(const std::string& s);    // 公开给AI使用
-    int  findTargetFallback(int pid);       // 旧 AI 目标选择（公开给 AIBrain 桩）
-    bool useWuxieFallback(int start, int target, bool help); // 旧 AI 无懈可击决策
+    void log(const std::string& s);
 
     // 供 TeamBattleEngine 使用的公开接口
     void setCurrentPlayer(int id) { m_currentPlayer = id; }
@@ -136,13 +119,11 @@ public:
     std::deque<unsigned char>& cardPile() { return m_cardPile; }
     std::deque<unsigned char>& discardPile() { return m_discardPile; }
     void clearLog() { m_log.clear(); }
-    void clearAiPlan() { m_aiPlan.clear(); }
     Phase currentPhase() const { return m_phase; }
     int countAllCards() const;  // 验证牌总数=162
-    void loadCustomDeck();      // 从牌组.txt加载自定义牌组
 
 private:
-    void buildDeck();            // 构建104张牌堆并洗牌
+    void buildDeck();            // 构建162张牌堆并洗牌
     unsigned char drawOne();     // 从牌堆摸1张
     bool isAlive(int id) const;
     bool isTeamBattleMode() const;
@@ -157,7 +138,7 @@ private:
     int  distance(int a, int b);
 
     // 目标选择
-    int  findTarget(int pid);  // 旧 AI（向后兼容）
+    int  findHostileTarget(int pid);
 
     // 伤害/死亡
     void takeDamage(int from, int to, int dmg = 1);
@@ -181,16 +162,12 @@ private:
     void onRoundStart();
     void onTurnStart(int pid);
     bool onDrawPhase(int pid, int& drawCount);
-    void onPlayPhase(int pid);
     bool onTargeting(int from, int to, unsigned char cardId);
     void onBeforeDamage(int from, int to, int& dmg);
     void onAfterDamage(int from, int to, int dmg);
     void onPlayerDying(int killer, int dead);
     void onTurnEnd(int pid);
     void onDistanceCheck(int a, int b, int& dist);
-    void onHeal(int pid, int& amount);
-    void resetTurnFlags(int pid);
-    void resetRoundFlags();
 
     // 出牌
     ActionInfo playOneCard(int pid);
@@ -198,11 +175,6 @@ private:
     ActionInfo playKillTargeted(int pid, unsigned char cardId, int target);
     ActionInfo playEquipment(int pid, unsigned char cardId);
     void replaceEquipment(int pid, unsigned char cardId);
-    ActionInfo executeCardDecision(int pid, unsigned char card, int target);
-
-    // AI
-    AIBrain* m_brain = nullptr;
-    std::deque<AIDecision> m_aiPlan;
 
     // 状态
     std::vector<Player> m_players;
@@ -216,7 +188,6 @@ private:
     Phase m_phase     = PHASE_START;
     int   m_drawCount = 0;
     int   m_handIdx   = 0;
-    bool  m_turnFirstStep = true;
 
     std::vector<std::string> m_log;
 };

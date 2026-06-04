@@ -15,7 +15,6 @@ struct TeamPlayer {
 class TeamBattleEngine {
 public:
     TeamBattleEngine();
-    ~TeamBattleEngine();
 
     // 初始化：传入 10 个角色，随机分两队各 5 人
     void initBattle(const PigCharacter chars[10]);
@@ -48,7 +47,6 @@ private:
     std::vector<int> m_blueSlots;  // 5 个位置，初始化为 5 个 0
 
     GameEngine m_engine;     // 内部引擎（复用卡牌结算）
-    AIBrain*   m_brain;      // AI 决策
 
     int  m_round = 0;
     int  m_currentGlobalId = 1;

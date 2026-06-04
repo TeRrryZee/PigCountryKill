@@ -4,7 +4,6 @@
 #include <SDL.h>
 #include <SDL_ttf.h>
 
-#include "ai_engine.h"
 #include "betting_system.h"
 #include "cards.h"
 #include "characters.h"
@@ -376,7 +375,6 @@ void drawCurrentHand(SDL_Renderer* renderer, const SdlFonts& fonts, const SdlApp
     if (current <= 0 || current > currentPlayerCount(app)) return;
 
     const Player& player = isTeamMode(app) ? app.teamBattle.player(current) : app.engine.player(current);
-    int gameW = std::max(480, app.width - kLogPanelWidth);
     int y = app.height - kToolbarHeight - 92;
     drawText(renderer, fonts.normal,
              (isTeamMode(app) ? "当前团队玩家手牌" : "当前玩家手牌"),
@@ -395,7 +393,6 @@ void drawCurrentHand(SDL_Renderer* renderer, const SdlFonts& fonts, const SdlApp
         drawText(renderer, fonts.normal, "+" + std::to_string((int)player.hand.size() - shown),
                  22 + shown * 76, y + 25, rgb(201, 209, 217));
     }
-    (void)gameW;
 }
 
 void drawLogPanel(SDL_Renderer* renderer, const SdlFonts& fonts, const SdlApp& app) {

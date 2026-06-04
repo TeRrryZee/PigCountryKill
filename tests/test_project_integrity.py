@@ -18,8 +18,6 @@ class ProjectIntegrityTests(unittest.TestCase):
 
             static_assert(DECK_SIZE == sizeof(CARD_DEFS) / sizeof(CARD_DEFS[0]),
                           "DECK_SIZE must match CARD_DEFS length");
-            static_assert(DECK_SIZE_CLASSIC == sizeof(CARD_DEFS_CLASSIC) / sizeof(CARD_DEFS_CLASSIC[0]),
-                          "DECK_SIZE_CLASSIC must match CARD_DEFS_CLASSIC length");
 
             int main() {
                 return cardName(0)[0] == '\\0';
@@ -49,6 +47,93 @@ class ProjectIntegrityTests(unittest.TestCase):
             msg=f"cards.h must compile cleanly.\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}",
         )
 
+    def test_card_definitions_live_in_single_translation_unit(self):
+        header = (ROOT / "cards.h").read_text(encoding="utf-8")
+        cards_cpp = ROOT / "cards.cpp"
+
+        self.assertTrue(cards_cpp.exists(), "cards.cpp should own the concrete deck table")
+        source = cards_cpp.read_text(encoding="utf-8")
+
+        self.assertIn("extern const CardDef CARD_DEFS[DECK_SIZE]", header)
+        self.assertNotIn("const CardDef CARD_DEFS[]", header)
+        self.assertNotIn("CARD_DEFS_CLASSIC", header)
+        self.assertNotIn("DECK_SIZE_CLASSIC", header)
+        self.assertNotIn("parseDeckFile", header)
+        self.assertNotIn("#include <fstream>", header)
+        self.assertNotIn("#include <sstream>", header)
+        self.assertNotIn("#include <vector>", header)
+        self.assertNotIn("cardDef(", header)
+        self.assertNotIn("cardNameByType", header)
+        self.assertNotIn("isRedSuit", header)
+        self.assertNotIn("isBlackSuit", header)
+
+        self.assertIn("const CardDef CARD_DEFS[DECK_SIZE] = {", source)
+        self.assertIn("static_assert(DECK_SIZE == sizeof(CARD_DEFS) / sizeof(CARD_DEFS[0])", source)
+
+        for script_name in ("build_msvc.bat", "build_mingw.bat", "build_sdl_macos.sh"):
+            script = (ROOT / script_name).read_text(encoding="utf-8")
+            self.assertIn("cards.cpp", script, f"{script_name} should compile the deck table")
+
+    def test_game_engine_has_no_custom_deck_parser_shells(self):
+        header = (ROOT / "game_engine.h").read_text(encoding="utf-8")
+        source = (ROOT / "game_engine.cpp").read_text(encoding="utf-8")
+
+        self.assertNotIn("loadCustomDeck", header)
+        self.assertNotIn("loadCustomDeck", source)
+        self.assertNotIn("discardToPile", source)
+        self.assertNotIn("#include <fstream>", source)
+        self.assertNotIn("#include <sstream>", source)
+        self.assertIn("构建162张牌堆并洗牌", header)
+
+    def test_betting_round_drops_dead_private_state_and_declarations(self):
+        header = (ROOT / "betting_round.h").read_text(encoding="utf-8")
+        source = (ROOT / "betting_round.cpp").read_text(encoding="utf-8")
+
+        self.assertNotIn("m_allDanmaku", header)
+        self.assertNotIn("m_allDanmaku", source)
+        self.assertNotIn("shuffleGamblerOrder", header)
+        self.assertNotIn("shuffleGamblerOrder", source)
+        self.assertNotIn("m_nextNormalId", header)
+
+    def test_sdl_entrypoint_has_no_unused_layout_placeholders(self):
+        source = (ROOT / "main_sdl.cpp").read_text(encoding="utf-8")
+
+        self.assertNotIn("(void)gameW", source)
+
+    def test_random_seed_is_owned_by_entrypoints_only(self):
+        game_engine_header = (ROOT / "game_engine.h").read_text(encoding="utf-8")
+        game_engine_source = (ROOT / "game_engine.cpp").read_text(encoding="utf-8")
+        betting_source = (ROOT / "betting_round.cpp").read_text(encoding="utf-8")
+        windows_entry = (ROOT / "main.cpp").read_text(encoding="utf-8")
+        sdl_entry = (ROOT / "main_sdl.cpp").read_text(encoding="utf-8")
+
+        self.assertNotIn("#include <ctime>", game_engine_header)
+        self.assertNotIn("srand", game_engine_source)
+        self.assertNotIn("time(0)", game_engine_source)
+        self.assertNotIn("srand", betting_source)
+        self.assertNotIn("#include <ctime>", betting_source)
+        self.assertIn("srand((unsigned)time(nullptr));", windows_entry)
+        self.assertIn("std::srand((unsigned)std::time(nullptr));", sdl_entry)
+
+    def test_play_kill_delegates_shared_targeted_resolution(self):
+        source = (ROOT / "game_engine.cpp").read_text(encoding="utf-8")
+        play_kill = self._extract_function_body(source, "ActionInfo GameEngine::playKill(")
+        targeted = self._extract_function_body(source, "ActionInfo GameEngine::playKillTargeted(")
+
+        self.assertIn("return playKillTargeted(pid, cardId, tar);", play_kill)
+        for duplicated_rule in (
+            "青釭剑",
+            "朱雀羽扇",
+            "寒冰剑",
+            "藤甲",
+            "仁王盾",
+            "麒麟弓",
+            "雌雄双股剑",
+            "takeDamage(pid, tar",
+        ):
+            self.assertNotIn(duplicated_rule, play_kill)
+            self.assertIn(duplicated_rule, targeted)
+
     def test_msvc_build_includes_every_mingw_source(self):
         mingw = (ROOT / "build_mingw.bat").read_text(encoding="utf-8")
         msvc = (ROOT / "build_msvc.bat").read_text(encoding="utf-8")
@@ -62,14 +147,86 @@ class ProjectIntegrityTests(unittest.TestCase):
         if "-lcomctl32" in mingw:
             self.assertIn("comctl32.lib", msvc)
 
-    def test_ai_simulation_tracks_unknown_cards_without_invalid_card_ids(self):
-        header = (ROOT / "ai_engine.h").read_text(encoding="utf-8")
-        source = (ROOT / "ai_engine.cpp").read_text(encoding="utf-8")
+    def test_commentary_is_standard_cpp_and_exposes_only_used_api(self):
+        compiler = os.environ.get("CXX", "c++")
+        result = subprocess.run(
+            [
+                compiler,
+                "-std=c++17",
+                "-pedantic-errors",
+                "-fsyntax-only",
+                "-I",
+                str(ROOT),
+                "commentary.cpp",
+            ],
+            cwd=ROOT,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
 
-        self.assertIn("unknownCards", header)
-        self.assertNotIn("push_back(0xFF)", source)
-        self.assertIn("unknownCards += 2", source)
-        self.assertIn("unknownCards++", source)
+        self.assertEqual(
+            result.returncode,
+            0,
+            msg=f"commentary.cpp must use standard C++17.\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}",
+        )
+
+        header = (ROOT / "commentary.h").read_text(encoding="utf-8")
+        source = (ROOT / "commentary.cpp").read_text(encoding="utf-8")
+
+        self.assertNotIn("pickTemplate", header)
+        self.assertNotIn("BattleCommentary::event", source)
+        self.assertNotIn("(const char*[])", source)
+
+    def test_windows_renderer_drops_unused_hdc_wrapper_entrypoints(self):
+        header = (ROOT / "ui_render.h").read_text(encoding="utf-8")
+        source = (ROOT / "ui_render.cpp").read_text(encoding="utf-8")
+        window = (ROOT / "ui_window.cpp").read_text(encoding="utf-8")
+
+        self.assertIn("drawFrameGdi(g, fullW, gameH)", window)
+        self.assertIn("drawToolbarGdi(g, fullW, g_app->toolbarH)", window)
+        self.assertNotIn("void drawFrame(HDC hdc", header)
+        self.assertNotIn("void drawToolbar(HDC hdc", header)
+        self.assertNotRegex(source, r"void\s+drawFrame\s*\(\s*HDC\b")
+        self.assertNotRegex(source, r"void\s+drawToolbar\s*\(\s*HDC\b")
+
+    def test_debug_logging_is_compile_time_opt_in(self):
+        header = (ROOT / "debug_log.h").read_text(encoding="utf-8")
+
+        self.assertIn("PIGCOUNTRYKILL_ENABLE_DEBUG_LOG", header)
+        self.assertNotIn("#if 1", header)
+        self.assertIn("#define DBG(msg) ((void)0)", header)
+
+    def test_retired_aibrain_module_is_not_part_of_runtime_or_builds(self):
+        forbidden_tokens = [
+            "ai_engine",
+            "AIBrain",
+            "AIDecision",
+            "m_brain",
+            "m_aiPlan",
+            "setAIBrain",
+            "clearAiPlan",
+            "executeCardDecision",
+        ]
+        files = [
+            ROOT / "build_msvc.bat",
+            ROOT / "build_mingw.bat",
+            ROOT / "build_sdl_macos.sh",
+            ROOT / "game_engine.h",
+            ROOT / "game_engine.cpp",
+            ROOT / "team_battle.h",
+            ROOT / "team_battle.cpp",
+            ROOT / "main_sdl.cpp",
+        ]
+
+        self.assertFalse((ROOT / "ai_engine.h").exists())
+        self.assertFalse((ROOT / "ai_engine.cpp").exists())
+
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            for token in forbidden_tokens:
+                self.assertNotIn(token, text, f"{path.name} should not reference retired AI token {token}")
 
     def test_game_engine_centralizes_team_mode_target_rules(self):
         header = (ROOT / "game_engine.h").read_text(encoding="utf-8")
@@ -84,7 +241,40 @@ class ProjectIntegrityTests(unittest.TestCase):
         self.assertNotIn("g_app->mode != MODE_TEAM_BATTLE", source)
         self.assertIn("if (isHostileTarget(pid, i) && distance(pid, i) <= wpRange)", source)
 
-    def test_ai_card_decisions_resolve_hostile_targets_before_effects(self):
+    def test_game_engine_target_selection_uses_rule_language_not_old_ai_terms(self):
+        header = (ROOT / "game_engine.h").read_text(encoding="utf-8")
+        source = (ROOT / "game_engine.cpp").read_text(encoding="utf-8")
+
+        self.assertIn("int  findHostileTarget(int pid);", header)
+        self.assertIn("return findHostileTarget(actor);", source)
+        self.assertNotIn("findTarget", header)
+        self.assertNotIn("GameEngine::findTarget", source)
+        self.assertNotIn("旧 AI", header)
+        self.assertNotIn("旧 AI", source)
+        self.assertNotIn("AI指定目标", source)
+        self.assertNotIn("内奸AI", source)
+        self.assertNotIn("ruleAI", source)
+        self.assertNotIn("handled by AI", source)
+
+    def test_game_engine_drops_unused_turn_reset_shells(self):
+        header = (ROOT / "game_engine.h").read_text(encoding="utf-8")
+        source = (ROOT / "game_engine.cpp").read_text(encoding="utf-8")
+
+        for token in ("m_turnFirstStep", "resetTurnFlags", "resetRoundFlags"):
+            self.assertNotIn(token, header)
+            self.assertNotIn(token, source)
+
+    def test_game_engine_drops_empty_future_hook_placeholders(self):
+        header = (ROOT / "game_engine.h").read_text(encoding="utf-8")
+        source = (ROOT / "game_engine.cpp").read_text(encoding="utf-8")
+
+        for token in ("onPlayPhase", "onHeal"):
+            self.assertNotIn(token, header)
+            self.assertNotIn(token, source)
+        self.assertNotIn("Future use", source)
+        self.assertNotIn("reserved for future", source)
+
+    def test_rule_card_play_resolves_hostile_targets_before_effects(self):
         header = (ROOT / "game_engine.h").read_text(encoding="utf-8")
         source = (ROOT / "game_engine.cpp").read_text(encoding="utf-8")
 
@@ -92,14 +282,14 @@ class ProjectIntegrityTests(unittest.TestCase):
         self.assertIn("int GameEngine::resolveHostileTarget", source)
 
         match = re.search(
-            r"ActionInfo GameEngine::executeCardDecision\(.*?\n}\n\n//",
+            r"ActionInfo GameEngine::playOneCard\(.*?\n}\n\n//",
             source,
             re.S,
         )
-        self.assertIsNotNone(match, "executeCardDecision body not found")
+        self.assertIsNotNone(match, "playOneCard body not found")
         body = match.group(0)
 
-        self.assertGreaterEqual(body.count("resolveHostileTarget(pid, target)"), 6)
+        self.assertGreaterEqual(body.count("isHostileTarget(pid, tar"), 6)
         self.assertNotIn("m_players[target-1]", body)
         self.assertNotIn("fight(pid, target)", body)
         self.assertNotIn("dismantle(pid, target)", body)
@@ -132,7 +322,7 @@ class ProjectIntegrityTests(unittest.TestCase):
         self.assertNotIn("<windows.h>", source)
         self.assertIn("<SDL.h>", source)
         self.assertIn("<SDL_ttf.h>", source)
-        self.assertIn('#include "ai_engine.h"', source)
+        self.assertNotIn('#include "ai_engine.h"', source)
         self.assertIn("SDL_Init", source)
         self.assertIn("TTF_Init", source)
         self.assertIn("GameEngine", source)
@@ -347,7 +537,7 @@ class ProjectIntegrityTests(unittest.TestCase):
             msg=f"Game reset must clear discard pile state.\\nSTDOUT:\\n{result.stdout}\\nSTDERR:\\n{result.stderr}",
         )
 
-    def test_ai_decision_with_no_valid_target_preserves_card_count(self):
+    def test_rule_card_play_with_no_valid_target_preserves_card_count(self):
         source = textwrap.dedent(
             """
             #define private public
@@ -374,13 +564,14 @@ class ProjectIntegrityTests(unittest.TestCase):
                 unsigned char duel = firstCardOfType('F');
                 if (duel == 0xFF) return 2;
 
+                engine.playerRef(1).hand.clear();
                 engine.playerRef(1).hand.push_back(duel);
                 int expected = engine.countAllCards();
-                engine.playerRef(1).hand.pop_back();
 
-                engine.executeCardDecision(1, duel, 0);
+                engine.playOneCard(1);
 
                 if (engine.countAllCards() != expected) return 3;
+                if (engine.player(1).hand.empty()) return 4;
                 return 0;
             }
             """
@@ -390,7 +581,7 @@ class ProjectIntegrityTests(unittest.TestCase):
         self.assertEqual(
             result.returncode,
             0,
-            msg=f"Cancelled AI decisions must not lose their card.\\nSTDOUT:\\n{result.stdout}\\nSTDERR:\\n{result.stderr}",
+            msg=f"Rule card play with no target must not lose its card.\\nSTDOUT:\\n{result.stdout}\\nSTDERR:\\n{result.stderr}",
         )
 
     def test_cancelled_kill_preserves_card_count(self):
@@ -440,7 +631,7 @@ class ProjectIntegrityTests(unittest.TestCase):
             msg=f"Cancelled kill cards must not disappear.\\nSTDOUT:\\n{result.stdout}\\nSTDERR:\\n{result.stderr}",
         )
 
-    def test_ai_delayed_card_is_not_also_discarded(self):
+    def test_rule_delayed_card_is_not_also_discarded(self):
         source = textwrap.dedent(
             """
             #define private public
@@ -466,11 +657,11 @@ class ProjectIntegrityTests(unittest.TestCase):
                 unsigned char delayed = firstCardOfType('L');
                 if (delayed == 0xFF) return 2;
 
+                engine.playerRef(1).hand.clear();
                 engine.playerRef(1).hand.push_back(delayed);
                 int expected = engine.countAllCards();
-                engine.playerRef(1).hand.pop_back();
 
-                engine.executeCardDecision(1, delayed, 2);
+                engine.playOneCard(1);
 
                 if (engine.player(2).delayed != delayed) return 3;
                 if (engine.countAllCards() != expected) return 4;
@@ -483,7 +674,7 @@ class ProjectIntegrityTests(unittest.TestCase):
         self.assertEqual(
             result.returncode,
             0,
-            msg=f"AI delayed cards must live in judgement zone only.\\nSTDOUT:\\n{result.stdout}\\nSTDERR:\\n{result.stderr}",
+            msg=f"Rule delayed cards must live in judgement zone only.\\nSTDOUT:\\n{result.stdout}\\nSTDERR:\\n{result.stderr}",
         )
 
     def test_legacy_delayed_card_is_not_also_discarded(self):
@@ -573,6 +764,20 @@ class ProjectIntegrityTests(unittest.TestCase):
             msg=f"Delayed cards must be discarded when their owner dies.\\nSTDOUT:\\n{result.stdout}\\nSTDERR:\\n{result.stderr}",
         )
 
+    def _extract_function_body(self, source, signature):
+        start = source.index(signature)
+        brace = source.index("{", start)
+        depth = 0
+        for idx in range(brace, len(source)):
+            ch = source[idx]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return source[brace + 1:idx]
+        raise AssertionError(f"Could not find end of function {signature}")
+
     def _compile_and_run_engine_probe(self, source):
         compiler = os.environ.get("CXX", "c++")
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -586,8 +791,8 @@ class ProjectIntegrityTests(unittest.TestCase):
                     "-I",
                     str(ROOT),
                     str(probe),
+                    "cards.cpp",
                     "game_engine.cpp",
-                    "ai_engine.cpp",
                     "characters.cpp",
                     "team_battle.cpp",
                     "betting_system.cpp",

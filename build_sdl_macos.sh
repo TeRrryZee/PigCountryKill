@@ -30,7 +30,7 @@ mkdir -p "$(dirname "$OUT")"
 
 clang++ -std=c++17 -O2 -Wall -Wextra \
   main_sdl.cpp \
-  game_engine.cpp ai_engine.cpp characters.cpp team_battle.cpp \
+  cards.cpp game_engine.cpp characters.cpp team_battle.cpp \
   betting_system.cpp betting_round.cpp commentary.cpp settlement.cpp \
   -I"$SDL2_PREFIX/include/SDL2" \
   -I"$SDL2_TTF_PREFIX/include/SDL2" \

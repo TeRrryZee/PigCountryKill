@@ -1,25 +1,20 @@
 #include "team_battle.h"
-#include "ai_engine.h"
 #include "commentary.h"
 #include "debug_log.h"
 #include <algorithm>
 #include <cstdlib>
 
 TeamBattleEngine::TeamBattleEngine() {
-    m_brain = nullptr;  // 团战用旧AI(findTarget+playOneCard)，AIBrain不稳定
     m_redSlots.resize(5, 0);
     m_blueSlots.resize(5, 0);
     m_engine.setPlayerCount(10);
 }
-
-TeamBattleEngine::~TeamBattleEngine() { delete m_brain; }
 
 void TeamBattleEngine::initBattle(const PigCharacter chars[10]) {
     DBG("initBattle: start");
     m_gameOver = false; m_winner = TEAM_RED; m_round = 1;
     m_engine.forceGameOver(false, "");   // 重置引擎 game over 标志
     m_engine.setPhase(GameEngine::PHASE_START);  // 重置回合阶段(含drawCount/handIdx)
-    m_engine.clearAiPlan();              // 清空 AI 决策缓存
     // 1. 随机打乱 10 个角色
     PigCharacter shuffled[10];
     for (int i = 0; i < 10; i++) shuffled[i] = chars[i];

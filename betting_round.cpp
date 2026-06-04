@@ -2,7 +2,6 @@
 #include <cstdlib>
 #include <cmath>
 #include <algorithm>
-#include <ctime>
 
 // ==================== 工具 ====================
 static int randAmount() { return 2000 + rand() % 3001; }  // 2000-5000
@@ -15,13 +14,12 @@ static bool hasChar(const PigCharacter team[5], PigCharacter c) {
 }
 
 // ==================== BettingRound ====================
-BettingRound::BettingRound() { srand((unsigned)time(0)); }
+BettingRound::BettingRound() {}
 
 void BettingRound::startRound(const PigCharacter red[5], const PigCharacter blue[5]) {
     for (int i = 0; i < 5; i++) { m_redTeam[i] = red[i]; m_blueTeam[i] = blue[i]; }
     m_odds.calculate(red, blue);
     m_bets.clear();
-    m_allDanmaku.clear();
     m_elapsed = 0;
     m_finished = false;
     m_playerBetYet = false;
@@ -94,7 +92,6 @@ bool BettingRound::tick(double elapsedSec,
             dm.text = bet.danmaku;
             dm.gamblerId = gid;
             danmaku.push_back(dm);
-            m_allDanmaku.push_back(dm);
 
             // 更新赔率
             m_odds.updateOdds(totalRedBets(), totalBlueBets());

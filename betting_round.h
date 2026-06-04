@@ -71,7 +71,6 @@ public:
 
 private:
     void initGamblers();
-    void shuffleGamblerOrder();
     BetRecord makeNormalBet(int id);
     BetRecord makeSpecialBet(int id, GamblerType type);
 
@@ -99,7 +98,6 @@ private:
     std::vector<BetRecord> m_bets;
     std::vector<int> m_gamblerOrder;   // 赌徒出场顺序
     int  m_nextGambler = 0;            // 下一个待出场的赌徒索引
-    int  m_nextNormalId = 100;         // 普通赌徒编号
     int  m_specialCount = 0;          // 本局特殊赌徒数量(<=12)
     double m_nextGamblerTime = 0;     // 下一个赌徒出场时间
     double m_elapsed = 0;
@@ -107,6 +105,4 @@ private:
     int   m_playerBalance = 10000;
     bool  m_playerBetYet = false;
 
-    // 弹幕累积
-    std::vector<DanmakuMsg> m_allDanmaku;
 };

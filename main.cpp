@@ -9,6 +9,8 @@
 #endif
 
 #include <windows.h>
+#include <cstdlib>
+#include <ctime>
 
 #include "app_state.h"
 #include "runtime_context.h"
@@ -24,6 +26,8 @@ extern LRESULT CALLBACK mainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
 // ==================== 入口 ====================
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
+    srand((unsigned)time(nullptr));
+
     // 创建全局状态
     AppState app;
     g_app = &app;
