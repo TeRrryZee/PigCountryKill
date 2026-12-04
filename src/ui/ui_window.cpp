@@ -146,11 +146,11 @@ bool AppWindow::create(HINSTANCE hInst, int nCmdShow, const AppLaunchOptions& op
     startNewClassicMatch(false);
     recomputeLayout();
 
-    if (!opts.perfProbe && opts.screenshotDir.empty()) {
+    if (!opts.perfProbe && !opts.verifyAssets && opts.screenshotDir.empty()) {
         ShowWindow(hwnd_, nCmdShow);
         UpdateWindow(hwnd_);
     } else {
-        // 探针/截图模式仍创建真实窗口但不抢夺前台焦点
+        // 探针/截图/资源校验模式仍创建真实窗口但不抢夺前台焦点
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
         UpdateWindow(hwnd_);
     }
@@ -1052,6 +1052,24 @@ int AppWindow::runScreenshotSuite(const std::string& outDir) {
     allOk = capture("06_stats_modal.png", 1360, 840) && allOk;
 
     return allOk ? 0 : 1;
+}
+
+int AppWindow::runVerifyAssets() {
+    const AssetSummary s1 = renderer_.assets().summary();
+    // 同步测试 F5 热重载路径不会崩溃或泄漏设备位图
+    renderer_.reloadAssets();
+    const AssetSummary s2 = renderer_.assets().summary();
+
+    std::cout << "VERIFY_ASSETS | total=" << s2.totalSlots
+              << " external=" << s2.externalCount
+              << " embedded=" << s2.embeddedCount
+              << " fallback=" << s2.fallbackCount
+              << " | reloadMatch=" << ((s1.totalSlots == s2.totalSlots &&
+                                        s1.externalCount == s2.externalCount &&
+                                        s1.embeddedCount == s2.embeddedCount) ? "YES" : "NO")
+              << "\n" << std::flush;
+    return (s2.totalSlots == 27 && s2.fallbackCount == 0 &&
+            s1.externalCount == s2.externalCount && s1.embeddedCount == s2.embeddedCount) ? 0 : 1;
 }
 
 } // namespace pig::ui

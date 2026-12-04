@@ -48,6 +48,8 @@ pig::ui::AppLaunchOptions parseCommandLine() {
             opts.softwareRender = true;
         } else if (arg == "--perf-probe") {
             opts.perfProbe = true;
+        } else if (arg == "--verify-assets") {
+            opts.verifyAssets = true;
         } else if (arg == "--perf-frames" && i + 1 < argc) {
             opts.perfFrames = std::max(30, std::atoi(wideToUtf8Main(argv[++i]).c_str()));
         } else if (arg == "--perf-out" && i + 1 < argc) {
@@ -74,7 +76,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
 
     // 限量轮转日志（修复 B-16：彻底杜绝 570MB 无限制写盘）
     pig::Logger::instance().setLevel(pig::LogLevel::Warn);
-    if (!opts.perfProbe && opts.screenshotDir.empty()) {
+    if (!opts.perfProbe && !opts.verifyAssets && opts.screenshotDir.empty()) {
         pig::Logger::instance().configureFile("pig_v2.log", 2 * 1024 * 1024);
     }
 
@@ -83,6 +85,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
         pig::ui::AppWindow app;
         if (!app.create(hInst, nCmdShow, opts)) {
             exitCode = 1;
+        } else if (opts.verifyAssets) {
+            exitCode = app.runVerifyAssets();
         } else if (opts.perfProbe) {
             exitCode = app.runPerfProbe(opts.perfFrames);
         } else if (!opts.screenshotDir.empty()) {

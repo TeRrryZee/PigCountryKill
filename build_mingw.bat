@@ -2,32 +2,28 @@
 setlocal
 
 echo ========================================
-echo   PigCountryKill - MinGW build
+echo   PigCountryKill v2.0 - MinGW CMake Build
 echo ========================================
 
-set "GPP="
+if exist "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+    set "PATH=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%"
+)
 if exist "C:\msys64\mingw64\bin\g++.exe" (
-    set "GPP=C:\msys64\mingw64\bin\g++.exe"
     set "PATH=C:\msys64\mingw64\bin;%PATH%"
 )
-if "%GPP%"=="" (
-    if exist "C:\Program Files (x86)\Dev-Cpp\MinGW64\bin\g++.exe" (
-        set "GPP=C:\Program Files (x86)\Dev-Cpp\MinGW64\bin\g++.exe"
-        set "PATH=C:\Program Files (x86)\Dev-Cpp\MinGW64\bin;%PATH%"
-    )
-)
-if "%GPP%"=="" (
-    echo MinGW compiler not found. Install MSYS2 or Dev-Cpp with MinGW.
-    exit /b 1
-)
 
-echo Compiler: %GPP%
-set "OUTEXE=PigCountryKill_v1.72.exe"
-"%GPP%" -O2 -std=c++17 -fexec-charset=UTF-8 -finput-charset=UTF-8 main.cpp game_engine.cpp ai_engine.cpp ui_render.cpp ui_window.cpp characters.cpp team_battle.cpp betting_system.cpp betting_round.cpp commentary.cpp settlement.cpp -lgdiplus -lcomctl32 -mwindows -municode -static -o "%OUTEXE%"
+where cmake >nul 2>nul
 if errorlevel 1 (
-    echo Build failed.
+    echo [ERROR] cmake not found on PATH.
     exit /b 1
 )
 
-echo Build succeeded: %OUTEXE%
+cmake --preset mingw-release
+if errorlevel 1 exit /b 1
+
+cmake --build build/mingw-release --target PigCountryKill_v2.0
+if errorlevel 1 exit /b 1
+
+copy /Y "build\mingw-release\PigCountryKill_v2.0.exe" "PigCountryKill_v2.0.exe" >nul
+echo Build succeeded: PigCountryKill_v2.0.exe
 exit /b 0

@@ -107,7 +107,8 @@ if(WIN32)
         # MSVC 禁用内置自动清单，改用 resources/assets.rc 中嵌入的 PerMonitorV2 app.manifest
         target_link_options(PigCountryKill_v2.0 PRIVATE /MANIFEST:NO)
     else()
-        target_link_options(PigCountryKill_v2.0 PRIVATE -municode)
+        # 静态链接 libstdc++ / libgcc / winpthread，确保单 .exe 脱机零外部 DLL 依赖双击即运行
+        target_link_options(PigCountryKill_v2.0 PRIVATE -municode -static -static-libgcc -static-libstdc++)
     endif()
 endif()
 
@@ -173,6 +174,14 @@ target_include_directories(pig_tests_ui_layout PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(pig_tests_ui_layout PRIVATE pig_ui_logic pig_core)
 pig_apply_warnings(pig_tests_ui_layout)
 add_test(NAME ui_layout_and_dpi_quantization COMMAND pig_tests_ui_layout)
+
+add_executable(pig_tests_smoke
+    tests/smoke_simulation.cpp
+)
+target_include_directories(pig_tests_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_smoke PRIVATE pig_team pig_ai pig_core)
+pig_apply_warnings(pig_tests_smoke)
+add_test(NAME smoke_simulation_40games COMMAND pig_tests_smoke)
 
 add_executable(pig_tests_scheduler
     tests/test_scheduler.cpp

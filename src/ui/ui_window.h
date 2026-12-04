@@ -15,6 +15,7 @@ namespace pig::ui {
 struct AppLaunchOptions {
     bool        softwareRender = false;
     bool        perfProbe      = false;
+    bool        verifyAssets   = false;
     int         perfFrames     = 300;
     std::string perfOutPath;
     std::string screenshotDir;
@@ -36,6 +37,7 @@ public:
     // 自动化验证入口：实机 300 帧耗时探针 & 多场景真机截图套件
     int runPerfProbe(int frameCount);
     int runScreenshotSuite(const std::string& outDir);
+    int runVerifyAssets();
 
 private:
     static LRESULT CALLBACK wndProcThunk(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);

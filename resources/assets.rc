@@ -3,11 +3,35 @@
 // PerMonitorV2 DPI-Aware 应用程序清单 (RT_MANIFEST = 24)
 IDR_APP_MANIFEST 24 "app.manifest"
 
-// Gate 4 首批 7 张代表性美术样板（Gate 5 审阅通过后补齐其余 20 张）
+// 全量 27 张「国风墨金」美术素材 RCDATA 内嵌（支持单 .exe 脱机零外部文件运行；外置 assets/ 优先并支持 F5 热重载）
 IDR_UI_TABLE_BG      RCDATA "../assets/ui/table_bg.png"
 IDR_UI_CARD_BACK     RCDATA "../assets/ui/card_back.png"
+
+// 13 位猪将头像
+IDR_AVATAR_NONE      RCDATA "../assets/avatars/pig_default.png"
 IDR_AVATAR_CUIPI     RCDATA "../assets/avatars/pig_cuipi.png"
+IDR_AVATAR_TIANYU    RCDATA "../assets/avatars/pig_tianyu.png"
+IDR_AVATAR_QIMO      RCDATA "../assets/avatars/pig_qimo.png"
 IDR_AVATAR_DAOYUAN   RCDATA "../assets/avatars/pig_daoyuan.png"
+IDR_AVATAR_YUQIU     RCDATA "../assets/avatars/pig_yuqiu.png"
+IDR_AVATAR_QINGZHONG RCDATA "../assets/avatars/pig_qingzhong.png"
+IDR_AVATAR_JIAHAO    RCDATA "../assets/avatars/pig_jiahao.png"
+IDR_AVATAR_JIAXIN    RCDATA "../assets/avatars/pig_jiaxin.png"
+IDR_AVATAR_KUNKUN    RCDATA "../assets/avatars/pig_kunkun.png"
+IDR_AVATAR_EE        RCDATA "../assets/avatars/pig_ee.png"
 IDR_AVATAR_ZAOBA     RCDATA "../assets/avatars/pig_zaoba.png"
+IDR_AVATAR_DAGONG    RCDATA "../assets/avatars/pig_dagong.png"
+
+// 12 类核心牌面插画
 IDR_CARD_KILL        RCDATA "../assets/cards/card_kill.png"
+IDR_CARD_DODGE       RCDATA "../assets/cards/card_dodge.png"
 IDR_CARD_PEACH       RCDATA "../assets/cards/card_peach.png"
+IDR_CARD_WINE        RCDATA "../assets/cards/card_wine.png"
+IDR_CARD_DUEL        RCDATA "../assets/cards/card_duel.png"
+IDR_CARD_NANMAN      RCDATA "../assets/cards/card_nanman.png"
+IDR_CARD_WANJIAN     RCDATA "../assets/cards/card_wanjian.png"
+IDR_CARD_WUXIE       RCDATA "../assets/cards/card_wuxie.png"
+IDR_CARD_DISMANTLE   RCDATA "../assets/cards/card_dismantle.png"
+IDR_CARD_STEAL       RCDATA "../assets/cards/card_steal.png"
+IDR_CARD_EQUIP       RCDATA "../assets/cards/card_equip.png"
+IDR_CARD_DELAYED     RCDATA "../assets/cards/card_delayed.png"
