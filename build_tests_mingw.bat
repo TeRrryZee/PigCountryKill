@@ -1,24 +1,28 @@
 @echo off
 setlocal
 
-set GPP=
+echo ========================================
+echo   PigCountryKill v2.0 - MinGW Test Suite
+echo ========================================
+
+if exist "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+    set "PATH=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%"
+)
 if exist "C:\msys64\mingw64\bin\g++.exe" (
-    set "GPP=C:\msys64\mingw64\bin\g++.exe"
     set "PATH=C:\msys64\mingw64\bin;%PATH%"
 )
-if "%GPP%"=="" (
-    if exist "C:\Program Files (x86)\Dev-Cpp\MinGW64\bin\g++.exe" (
-        set "GPP=C:\Program Files (x86)\Dev-Cpp\MinGW64\bin\g++.exe"
-        set "PATH=C:\Program Files (x86)\Dev-Cpp\MinGW64\bin;%PATH%"
-    )
-)
-if "%GPP%"=="" (
-    echo MinGW compiler not found.
+
+where cmake >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] cmake not found on PATH.
     exit /b 1
 )
 
-set "OUTEXE=%TEMP%\PigCountryKill_smoke_tests.exe"
-"%GPP%" -O2 -std=c++17 -Wall -Wextra -Werror=overflow -fexec-charset=UTF-8 -finput-charset=UTF-8 tests\smoke_simulation.cpp game_engine.cpp ai_engine.cpp characters.cpp team_battle.cpp betting_system.cpp betting_round.cpp commentary.cpp settlement.cpp -o "%OUTEXE%"
+cmake --preset mingw-release
 if errorlevel 1 exit /b 1
 
-"%OUTEXE%"
+cmake --build build/mingw-release
+if errorlevel 1 exit /b 1
+
+ctest --test-dir build/mingw-release --output-on-failure
+exit /b %ERRORLEVEL%
