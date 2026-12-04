@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 3.20)
+project(PigCountryKill VERSION 2.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(PIG_ENABLE_ASAN "Enable AddressSanitizer (MSVC /fsanitize=address)" OFF)
+option(PIG_ENABLE_CRT_LEAK_CHECK "Enable MSVC Debug CRT memory leak checkpoint assertions" OFF)
+
+function(pig_apply_warnings target_name)
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /W4 /utf-8 /permissive- /EHsc)
+        target_compile_definitions(${target_name} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+        if(PIG_ENABLE_ASAN)
+            target_compile_options(${target_name} PRIVATE /fsanitize=address /Zi)
+            target_link_options(${target_name} PRIVATE /DEBUG)
+        endif()
+        if(PIG_ENABLE_CRT_LEAK_CHECK)
+            target_compile_definitions(${target_name} PRIVATE PIG_CRT_LEAK_CHECK=1)
+        endif()
+    else()
+        target_compile_options(${target_name} PRIVATE
+            -Wall -Wextra -Wshadow -Werror=overflow
+            -finput-charset=UTF-8 -fexec-charset=UTF-8)
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            target_compile_definitions(${target_name} PRIVATE _GLIBCXX_ASSERTIONS)
+        endif()
+    endif()
+endfunction()
+
+# ==================== 核心库：零 UI / 零 Win32 依赖 ====================
+add_library(pig_core STATIC
+    src/core/logger.cpp
+    src/core/cards.cpp
+    src/core/characters.cpp
+    src/core/card_zones.cpp
+    src/core/state_hash.cpp
+    src/core/replay.cpp
+    src/core/game_engine.cpp
+    src/core/game_cards.cpp
+    src/core/game_skills.cpp
+)
+target_include_directories(pig_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+pig_apply_warnings(pig_core)
+
+# ==================== 测试目标 ====================
+enable_testing()
+
+add_executable(pig_tests_core
+    tests/test_core_rules.cpp
+    tests/test_skills.cpp
+)
+target_include_directories(pig_tests_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_core PRIVATE pig_core)
+pig_apply_warnings(pig_tests_core)
+add_test(NAME core_and_skills COMMAND pig_tests_core)
