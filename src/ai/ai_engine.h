@@ -207,4 +207,37 @@ private:
     MatchMode activeMode_ = MatchMode::Classic;
 };
 
+enum class AIPolicyKind : uint8_t {
+    Smart         = 0, // 自动分派：5v5 -> TeamAlphaBeta，经典 -> ClassicBelief
+    TeamAlphaBeta = 1,
+    ClassicBelief = 2,
+    Heuristic     = 3,
+    Random        = 4
+};
+
+inline std::unique_ptr<IAIPolicy> createAIPolicy(AIPolicyKind kind,
+                                                 SearchBudget budget = { 2, 96, 0, true }) {
+    switch (kind) {
+        case AIPolicyKind::Random:
+            return std::make_unique<RandomPolicy>();
+        case AIPolicyKind::Heuristic:
+            return std::make_unique<HeuristicPolicy>();
+        case AIPolicyKind::TeamAlphaBeta:
+            return std::make_unique<TeamAlphaBetaPolicy>(budget);
+        case AIPolicyKind::ClassicBelief: {
+            SearchBudget cb = budget;
+            cb.maxDepth = (cb.maxDepth > 1) ? 1 : cb.maxDepth;
+            cb.maxNodes = (cb.maxNodes > 64) ? 64 : cb.maxNodes;
+            return std::make_unique<ClassicBeliefPolicy>(cb);
+        }
+        case AIPolicyKind::Smart:
+        default: {
+            SearchBudget cb = budget;
+            cb.maxDepth = 1;
+            cb.maxNodes = 64;
+            return std::make_unique<SmartPolicy>(budget, cb);
+        }
+    }
+}
+
 } // namespace pig

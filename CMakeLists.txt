@@ -52,6 +52,18 @@ add_library(pig_ai STATIC
 target_link_libraries(pig_ai PUBLIC pig_core)
 pig_apply_warnings(pig_ai)
 
+# ==================== 5v5 团战与经济账本库 ====================
+add_library(pig_team STATIC
+    src/team/betting_system.cpp
+    src/team/wallet_journal.cpp
+    src/team/betting_round.cpp
+    src/team/commentary.cpp
+    src/team/settlement.cpp
+    src/team/team_battle.cpp
+)
+target_link_libraries(pig_team PUBLIC pig_ai pig_core)
+pig_apply_warnings(pig_team)
+
 # ==================== 测试目标 ====================
 enable_testing()
 
@@ -71,3 +83,38 @@ target_include_directories(pig_tests_ai PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pig_tests_ai PRIVATE pig_ai pig_core)
 pig_apply_warnings(pig_tests_ai)
 add_test(NAME ai_unit_diff_and_isolation COMMAND pig_tests_ai)
+
+add_executable(pig_tests_economy
+    tests/test_economy.cpp
+)
+target_include_directories(pig_tests_economy PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_economy PRIVATE pig_team pig_ai pig_core)
+pig_apply_warnings(pig_tests_economy)
+add_test(NAME economy_and_wal_contract COMMAND pig_tests_economy)
+
+add_executable(pig_tests_crash_recovery
+    tests/test_crash_recovery.cpp
+)
+target_include_directories(pig_tests_crash_recovery PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_crash_recovery PRIVATE pig_team pig_ai pig_core)
+pig_apply_warnings(pig_tests_crash_recovery)
+add_test(NAME wal_terminate_process_recovery COMMAND pig_tests_crash_recovery)
+
+add_executable(pig_tests_odds_calibration
+    tests/test_odds_calibration.cpp
+)
+target_include_directories(pig_tests_odds_calibration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_odds_calibration PRIVATE pig_team pig_ai pig_core)
+pig_apply_warnings(pig_tests_odds_calibration)
+add_test(NAME odds_calibration COMMAND pig_tests_odds_calibration)
+
+add_executable(pig_tests_stress
+    tests/test_stress.cpp
+)
+target_include_directories(pig_tests_stress PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_stress PRIVATE pig_team pig_ai pig_core)
+if(WIN32)
+    target_link_libraries(pig_tests_stress PRIVATE psapi)
+endif()
+pig_apply_warnings(pig_tests_stress)
+add_test(NAME stress_dual_mode COMMAND pig_tests_stress)
