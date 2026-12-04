@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(PigCountryKill VERSION 2.0.0 LANGUAGES CXX)
+project(PigCountryKill VERSION 2.0.0 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,6 +64,53 @@ add_library(pig_team STATIC
 target_link_libraries(pig_team PUBLIC pig_ai pig_core)
 pig_apply_warnings(pig_team)
 
+# ==================== UI 纯布局与调度库（零 Direct2D 运行时依赖，供全预设单测） ====================
+add_library(pig_ui_logic STATIC
+    src/ui/ui_layout.cpp
+    src/ui/sim_scheduler.cpp
+)
+target_link_libraries(pig_ui_logic PUBLIC pig_core)
+pig_apply_warnings(pig_ui_logic)
+
+# ==================== Direct2D 主程序 (Windows GUI) ====================
+if(WIN32)
+    add_executable(PigCountryKill_v2.0 WIN32
+        src/main.cpp
+        src/ui/asset_manager.cpp
+        src/ui/d2d_renderer.cpp
+        src/ui/ui_panels.cpp
+        src/ui/ui_window.cpp
+        resources/assets.rc
+    )
+    target_include_directories(PigCountryKill_v2.0 PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/resources
+    )
+    target_link_libraries(PigCountryKill_v2.0 PRIVATE
+        pig_ui_logic
+        pig_team
+        pig_ai
+        pig_core
+        d2d1
+        dwrite
+        windowscodecs
+        ole32
+        uuid
+        dwmapi
+        shell32
+        user32
+        gdi32
+    )
+    target_compile_definitions(PigCountryKill_v2.0 PRIVATE UNICODE _UNICODE)
+    pig_apply_warnings(PigCountryKill_v2.0)
+    if(MSVC)
+        # MSVC 禁用内置自动清单，改用 resources/assets.rc 中嵌入的 PerMonitorV2 app.manifest
+        target_link_options(PigCountryKill_v2.0 PRIVATE /MANIFEST:NO)
+    else()
+        target_link_options(PigCountryKill_v2.0 PRIVATE -municode)
+    endif()
+endif()
+
 # ==================== 测试目标 ====================
 enable_testing()
 
@@ -118,3 +165,19 @@ if(WIN32)
 endif()
 pig_apply_warnings(pig_tests_stress)
 add_test(NAME stress_dual_mode COMMAND pig_tests_stress)
+
+add_executable(pig_tests_ui_layout
+    tests/test_ui_layout.cpp
+)
+target_include_directories(pig_tests_ui_layout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_ui_layout PRIVATE pig_ui_logic pig_core)
+pig_apply_warnings(pig_tests_ui_layout)
+add_test(NAME ui_layout_and_dpi_quantization COMMAND pig_tests_ui_layout)
+
+add_executable(pig_tests_scheduler
+    tests/test_scheduler.cpp
+)
+target_include_directories(pig_tests_scheduler PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_scheduler PRIVATE pig_ui_logic pig_core)
+pig_apply_warnings(pig_tests_scheduler)
+add_test(NAME scheduler_and_pacing COMMAND pig_tests_scheduler)
