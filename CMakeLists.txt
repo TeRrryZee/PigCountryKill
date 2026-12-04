@@ -44,6 +44,14 @@ add_library(pig_core STATIC
 target_include_directories(pig_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 pig_apply_warnings(pig_core)
 
+# ==================== AI 策略库 ====================
+add_library(pig_ai STATIC
+    src/ai/prob_model.cpp
+    src/ai/ai_engine.cpp
+)
+target_link_libraries(pig_ai PUBLIC pig_core)
+pig_apply_warnings(pig_ai)
+
 # ==================== 测试目标 ====================
 enable_testing()
 
@@ -55,3 +63,11 @@ target_include_directories(pig_tests_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pig_tests_core PRIVATE pig_core)
 pig_apply_warnings(pig_tests_core)
 add_test(NAME core_and_skills COMMAND pig_tests_core)
+
+add_executable(pig_tests_ai
+    tests/test_ai.cpp
+)
+target_include_directories(pig_tests_ai PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pig_tests_ai PRIVATE pig_ai pig_core)
+pig_apply_warnings(pig_tests_ai)
+add_test(NAME ai_unit_diff_and_isolation COMMAND pig_tests_ai)
