@@ -146,6 +146,58 @@ int TeamBattleEngine::teamDistance(int aId, int bId) const {
     return (diff < wrap ? diff : wrap) + 1;
 }
 
+int TeamBattleEngine::countAllCards() const {
+    return m_engine.countAllCards();
+}
+
+bool TeamBattleEngine::validateCardOwnership(std::string* error) const {
+    return m_engine.validateCardOwnership(error);
+}
+
+bool TeamBattleEngine::validateSlots(std::string* error) const {
+    auto fail = [&](const std::string& message) {
+        if (error) *error = message;
+        return false;
+    };
+
+    if (m_redSlots.size() != 5 || m_blueSlots.size() != 5)
+        return fail("slot vectors must both have length 5");
+
+    bool seen[11] = {false};
+    auto validateTeamSlots = [&](const std::vector<int>& slots, Team team, int minId, int maxId) -> bool {
+        for (int i = 0; i < 5; ++i) {
+            int id = slots[i];
+            if (id == 0) continue;
+            if (id < minId || id > maxId)
+                return fail("slot id is outside its team range");
+            if (seen[id])
+                return fail("slot id appears more than once");
+            seen[id] = true;
+
+            const TeamPlayer& tp = m_players[id - 1];
+            if (tp.team != team)
+                return fail("slot id belongs to the wrong team");
+            if (tp.slot != i + 1)
+                return fail("player slot field does not match slot vector position");
+        }
+        return true;
+    };
+
+    if (!validateTeamSlots(m_redSlots, TEAM_RED, 1, 5)) return false;
+    if (!validateTeamSlots(m_blueSlots, TEAM_BLUE, 6, 10)) return false;
+
+    for (int id = 1; id <= 10; ++id) {
+        const TeamPlayer& tp = m_players[id - 1];
+        if (tp.data.alive && !seen[id])
+            return fail("alive player is missing from slots");
+        if (!tp.data.alive && tp.slot != 0 && !seen[id])
+            return fail("dead player has dangling slot field");
+    }
+
+    if (error) error->clear();
+    return true;
+}
+
 // ==================== 死亡递补 ====================
 void TeamBattleEngine::applyDeathReplace(int globalId) {
     const TeamPlayer& dead = m_players[globalId - 1];

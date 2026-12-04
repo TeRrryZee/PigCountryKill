@@ -17,7 +17,8 @@ enum PigCharacter : unsigned char {
     CHAR_EE,            // 饿饿猪
     CHAR_ZAOBA,         // 早八猪
     CHAR_DAGONG,        // 打工猪
-    CHAR_COUNT = 13
+    CHAR_COUNT = 13,
+    CHAR_STAT_COUNT = CHAR_COUNT - 1  // 可玩角色数量（不含CHAR_NONE），用于胜率统计
 };
 
 inline const char* charName(PigCharacter c) {
@@ -85,7 +86,7 @@ inline int charBaseHp(PigCharacter c) {
         case CHAR_JIAHAO:    return 4;
         case CHAR_JIAXIN:    return 4;
         case CHAR_KUNKUN:    return 4;  // 第一次-1, 第二次+1
-        case CHAR_EE:        return 4;  // 第一次-1, 第二次+1
+        case CHAR_EE:        return 5;  // v1.72: +1
         case CHAR_ZAOBA:     return 4;
         case CHAR_DAGONG:    return 4;  // 第一次-1, 第二次+1
         default:             return 4;
@@ -109,18 +110,18 @@ enum SkillEventType : unsigned char {
 };
 
 // 平衡版本号：每次调整角色数据+1，自动清空旧胜率
-constexpr int BALANCE_VERSION = 2;
+constexpr int BALANCE_VERSION = 4;  // v1.72: 饿饿猪血量+1
 
 // ==================== 角色定义 ====================
 struct CharacterDef {
     PigCharacter id;
     const char* name;
     const char* title;
-    const char* skill1Name;
-    const char* skill1Desc;
-    const char* skill2Name;
-    const char* skill2Desc;
-    int baseHp;
+    const char* skill1Name = "";
+    const char* skill1Desc = "";
+    const char* skill2Name = "";
+    const char* skill2Desc = "";
+    int baseHp = 4;
 };
 
 extern const CharacterDef CHAR_DEFS[13];

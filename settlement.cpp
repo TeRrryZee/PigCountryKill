@@ -74,6 +74,8 @@ std::vector<SettleRecord> SettlementManager::settle(Team actualWinner,
 BattleTitle SettlementManager::generateTitle(Team winner,
                                              const PigCharacter red[5], const PigCharacter blue[5],
                                              int roundNum, const std::vector<std::string>& battleLog) {
+    (void)red;
+    (void)blue;
     BattleTitle bt;
 
     const char* winnerName = (winner == TEAM_RED) ? "红队" : "蓝队";
@@ -164,66 +166,94 @@ static std::string getStatsPath() {
 #endif
 }
 
-void SettlementManager::loadStats(int wins[13], int games[13], int surv[13], int kills[13],
-                                   int dmg[13], int rnds[13], int cards[13],
+static void resetStats(int wins[CHAR_STAT_COUNT], int games[CHAR_STAT_COUNT], int surv[CHAR_STAT_COUNT], int kills[CHAR_STAT_COUNT],
+                       int dmg[CHAR_STAT_COUNT], int rnds[CHAR_STAT_COUNT], int cards[CHAR_STAT_COUNT],
+                       int& redW, int& blueW, int& total) {
+    memset(wins, 0, CHAR_STAT_COUNT*sizeof(int)); memset(games, 0, CHAR_STAT_COUNT*sizeof(int));
+    memset(surv, 0, CHAR_STAT_COUNT*sizeof(int)); memset(kills, 0, CHAR_STAT_COUNT*sizeof(int));
+    memset(dmg, 0, CHAR_STAT_COUNT*sizeof(int));  memset(rnds, 0, CHAR_STAT_COUNT*sizeof(int));
+    memset(cards, 0, CHAR_STAT_COUNT*sizeof(int));
+    redW = 0; blueW = 0; total = 0;
+}
+
+static bool statsAreSane(const int wins[CHAR_STAT_COUNT], const int games[CHAR_STAT_COUNT], const int surv[CHAR_STAT_COUNT],
+                         const int kills[CHAR_STAT_COUNT], const int dmg[CHAR_STAT_COUNT], const int rnds[CHAR_STAT_COUNT],
+                         const int cards[CHAR_STAT_COUNT], int redW, int blueW, int total) {
+    if (redW < 0 || blueW < 0 || total < 0 || redW + blueW != total) {
+        return false;
+    }
+
+    for (int i = 0; i < CHAR_STAT_COUNT; ++i) {
+        if (wins[i] < 0 || games[i] < 0 || surv[i] < 0 || kills[i] < 0 ||
+            dmg[i] < 0 || rnds[i] < 0 || cards[i] < 0) {
+            return false;
+        }
+        if (wins[i] > games[i] || surv[i] > games[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void SettlementManager::loadStats(int wins[CHAR_STAT_COUNT], int games[CHAR_STAT_COUNT], int surv[CHAR_STAT_COUNT], int kills[CHAR_STAT_COUNT],
+                                   int dmg[CHAR_STAT_COUNT], int rnds[CHAR_STAT_COUNT], int cards[CHAR_STAT_COUNT],
                                    int& redW, int& blueW, int& total) {
     std::string path = getStatsPath();
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) {
-        memset(wins, 0, 13*sizeof(int)); memset(games, 0, 13*sizeof(int));
-        memset(surv, 0, 13*sizeof(int)); memset(kills, 0, 13*sizeof(int));
-        memset(dmg, 0, 13*sizeof(int));  memset(rnds, 0, 13*sizeof(int));
-        memset(cards, 0, 13*sizeof(int));
-        redW = 0; blueW = 0; total = 0;
+        resetStats(wins, games, surv, kills, dmg, rnds, cards, redW, blueW, total);
         return;
     }
     int savedVer = 0;
-    fread(&savedVer, sizeof(int), 1, f);
-    if (savedVer != BALANCE_VERSION) {
+    if (fread(&savedVer, sizeof(int), 1, f) != 1) {
         fclose(f);
-        memset(wins, 0, 13*sizeof(int)); memset(games, 0, 13*sizeof(int));
-        memset(surv, 0, 13*sizeof(int)); memset(kills, 0, 13*sizeof(int));
-        memset(dmg, 0, 13*sizeof(int));  memset(rnds, 0, 13*sizeof(int));
-        memset(cards, 0, 13*sizeof(int));
-        redW = 0; blueW = 0; total = 0;
+        resetStats(wins, games, surv, kills, dmg, rnds, cards, redW, blueW, total);
         return;
     }
-    fread(wins, sizeof(int), 13, f);
-    fread(games, sizeof(int), 13, f);
-    fread(surv, sizeof(int), 13, f);
-    fread(kills, sizeof(int), 13, f);
-    fread(dmg, sizeof(int), 13, f);
-    fread(rnds, sizeof(int), 13, f);
-    fread(cards, sizeof(int), 13, f);
-    fread(&redW, sizeof(int), 1, f);
-    fread(&blueW, sizeof(int), 1, f);
-    fread(&total, sizeof(int), 1, f);
+    if (savedVer != BALANCE_VERSION) {
+        fclose(f);
+        resetStats(wins, games, surv, kills, dmg, rnds, cards, redW, blueW, total);
+        return;
+    }
+    bool ok = true;
+    ok = ok && fread(wins, sizeof(int), CHAR_STAT_COUNT, f) == CHAR_STAT_COUNT;
+    ok = ok && fread(games, sizeof(int), CHAR_STAT_COUNT, f) == CHAR_STAT_COUNT;
+    ok = ok && fread(surv, sizeof(int), CHAR_STAT_COUNT, f) == CHAR_STAT_COUNT;
+    ok = ok && fread(kills, sizeof(int), CHAR_STAT_COUNT, f) == CHAR_STAT_COUNT;
+    ok = ok && fread(dmg, sizeof(int), CHAR_STAT_COUNT, f) == CHAR_STAT_COUNT;
+    ok = ok && fread(rnds, sizeof(int), CHAR_STAT_COUNT, f) == CHAR_STAT_COUNT;
+    ok = ok && fread(cards, sizeof(int), CHAR_STAT_COUNT, f) == CHAR_STAT_COUNT;
+    ok = ok && fread(&redW, sizeof(int), 1, f) == 1;
+    ok = ok && fread(&blueW, sizeof(int), 1, f) == 1;
+    ok = ok && fread(&total, sizeof(int), 1, f) == 1;
     fclose(f);
+    if (!ok || !statsAreSane(wins, games, surv, kills, dmg, rnds, cards, redW, blueW, total))
+        resetStats(wins, games, surv, kills, dmg, rnds, cards, redW, blueW, total);
 }
 
-void SettlementManager::saveStats(const int wins[13], const int games[13], const int surv[13],
-                                   const int kills[13], const int dmg[13], const int rnds[13],
-                                   const int cards[13], int redW, int blueW, int total) {
+void SettlementManager::saveStats(const int wins[CHAR_STAT_COUNT], const int games[CHAR_STAT_COUNT], const int surv[CHAR_STAT_COUNT],
+                                   const int kills[CHAR_STAT_COUNT], const int dmg[CHAR_STAT_COUNT], const int rnds[CHAR_STAT_COUNT],
+                                   const int cards[CHAR_STAT_COUNT], int redW, int blueW, int total) {
     std::string path = getStatsPath();
     FILE* f = fopen(path.c_str(), "wb");
     if (!f) return;
     int ver = BALANCE_VERSION;
     fwrite(&ver, sizeof(int), 1, f);
-    fwrite(wins, sizeof(int), 13, f);
-    fwrite(games, sizeof(int), 13, f);
-    fwrite(surv, sizeof(int), 13, f);
-    fwrite(kills, sizeof(int), 13, f);
-    fwrite(dmg, sizeof(int), 13, f);
-    fwrite(rnds, sizeof(int), 13, f);
-    fwrite(cards, sizeof(int), 13, f);
+    fwrite(wins, sizeof(int), CHAR_STAT_COUNT, f);
+    fwrite(games, sizeof(int), CHAR_STAT_COUNT, f);
+    fwrite(surv, sizeof(int), CHAR_STAT_COUNT, f);
+    fwrite(kills, sizeof(int), CHAR_STAT_COUNT, f);
+    fwrite(dmg, sizeof(int), CHAR_STAT_COUNT, f);
+    fwrite(rnds, sizeof(int), CHAR_STAT_COUNT, f);
+    fwrite(cards, sizeof(int), CHAR_STAT_COUNT, f);
     fwrite(&redW, sizeof(int), 1, f);
     fwrite(&blueW, sizeof(int), 1, f);
     fwrite(&total, sizeof(int), 1, f);
     fclose(f);
 }
 
-void SettlementManager::updateStats(int wins[13], int games[13], int surv[13], int kills[13],
-                                     int dmg[13], int rnds[13], int cards[13],
+void SettlementManager::updateStats(int wins[CHAR_STAT_COUNT], int games[CHAR_STAT_COUNT], int surv[CHAR_STAT_COUNT], int kills[CHAR_STAT_COUNT],
+                                     int dmg[CHAR_STAT_COUNT], int rnds[CHAR_STAT_COUNT], int cards[CHAR_STAT_COUNT],
                                      int& redW, int& blueW, int& total,
                                      Team winner, const PigCharacter red[5], const PigCharacter blue[5],
                                      const Player* players) {
@@ -234,12 +264,12 @@ void SettlementManager::updateStats(int wins[13], int games[13], int surv[13], i
     // 红队 players[0..4]
     for (int i = 0; i < 5; i++) {
         int idx = (int)red[i] - 1;
-        if (idx >= 0 && idx < 13) {
+        if (idx >= 0 && idx < CHAR_STAT_COUNT) {
             games[idx]++;
             if (winner == TEAM_RED) {
                 wins[idx]++;
-                if (players[i].alive) surv[idx]++;
             }
+            if (players[i].alive) surv[idx]++;
             kills[idx] += players[i].accumKills;
             dmg[idx]   += players[i].accumDamage;
             rnds[idx]  += players[i].accumRounds;
@@ -249,12 +279,12 @@ void SettlementManager::updateStats(int wins[13], int games[13], int surv[13], i
     // 蓝队 players[5..9]
     for (int i = 0; i < 5; i++) {
         int idx = (int)blue[i] - 1;
-        if (idx >= 0 && idx < 13) {
+        if (idx >= 0 && idx < CHAR_STAT_COUNT) {
             games[idx]++;
             if (winner == TEAM_BLUE) {
                 wins[idx]++;
-                if (players[5 + i].alive) surv[idx]++;
             }
+            if (players[5 + i].alive) surv[idx]++;
             kills[idx] += players[5 + i].accumKills;
             dmg[idx]   += players[5 + i].accumDamage;
             rnds[idx]  += players[5 + i].accumRounds;

@@ -1,12 +1,13 @@
 @echo off
+setlocal
+
 echo ========================================
-echo   猪国杀 - 编译打包 (MinGW)
+echo   PigCountryKill - MinGW build
 echo ========================================
 
-:: 查找 MinGW 编译器
-set GPP=
+set "GPP="
 if exist "C:\msys64\mingw64\bin\g++.exe" (
-    set GPP=C:\msys64\mingw64\bin\g++.exe
+    set "GPP=C:\msys64\mingw64\bin\g++.exe"
     set "PATH=C:\msys64\mingw64\bin;%PATH%"
 )
 if "%GPP%"=="" (
@@ -16,22 +17,17 @@ if "%GPP%"=="" (
     )
 )
 if "%GPP%"=="" (
-    echo 未找到 MinGW 编译器！
-    echo 请安装 MSYS2 或 Dev-Cpp
-    pause
+    echo MinGW compiler not found. Install MSYS2 or Dev-Cpp with MinGW.
     exit /b 1
 )
 
-echo 使用编译器: %GPP%
-set "OUTEXE=PigCountryKill_v1.71.exe"
+echo Compiler: %GPP%
+set "OUTEXE=PigCountryKill_v1.72.exe"
 "%GPP%" -O2 -std=c++17 -fexec-charset=UTF-8 -finput-charset=UTF-8 main.cpp game_engine.cpp ai_engine.cpp ui_render.cpp ui_window.cpp characters.cpp team_battle.cpp betting_system.cpp betting_round.cpp commentary.cpp settlement.cpp -lgdiplus -lcomctl32 -mwindows -municode -static -o "%OUTEXE%"
-if %ERRORLEVEL% EQU 0 (
-    echo.
-    echo ========================================
-    echo   编译成功！生成 %OUTEXE%
-    echo ========================================
-) else (
-    echo.
-    echo 编译失败，请检查错误信息
+if errorlevel 1 (
+    echo Build failed.
+    exit /b 1
 )
-pause
+
+echo Build succeeded: %OUTEXE%
+exit /b 0

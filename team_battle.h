@@ -37,6 +37,9 @@ public:
     const std::vector<std::string>& recentLog() const;
     void logStr(const char* s) { m_log.push_back(s); }
     int  teamDistance(int a, int b) const;
+    int  countAllCards() const;
+    bool validateCardOwnership(std::string* error = nullptr) const;
+    bool validateSlots(std::string* error = nullptr) const;
 
 private:
     // 10 个角色数据（全局 ID 1-10, 红1-5 蓝6-10）

@@ -2,22 +2,32 @@
 *.exe
 *.o
 *.obj
+*.res
+build/
 
 # IDE
 .vscode/
 .idea/
 
-# 头脑风暴临时文件
+# 头脑风暴与本地助手工具
 .superpowers/
+.agents/
+.codex/
+.claude/skills/
+AGENTS.md
 
 # 系统文件
 Thumbs.db
 desktop.ini
 
-# 运行时数据
+# 运行时数据与日志
 crash.log
-pigcoins.dat
-stats.dat
+pigkill.log*
+pigcoins.dat*
+stats.dat*
+stats_*.dat*
+wallet_journal*.jnl*
+*.bak
 
 # Claude Code 本地配置
 .claude/settings.local.json

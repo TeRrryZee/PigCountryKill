@@ -542,15 +542,15 @@ LRESULT CALLBACK mainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             rowY += 20;
 
             // 按胜率排序
-            int order[13];
-            for (int i = 0; i < 13; i++) order[i] = i;
-            std::sort(order, order + 13, [](int a, int b) {
+            int order[CHAR_STAT_COUNT];
+            for (int i = 0; i < CHAR_STAT_COUNT; i++) order[i] = i;
+            std::sort(order, order + CHAR_STAT_COUNT, [](int a, int b) {
                 double ra = g_app->charGames[a] > 0 ? (double)g_app->charWins[a] / g_app->charGames[a] : -1;
                 double rb = g_app->charGames[b] > 0 ? (double)g_app->charWins[b] / g_app->charGames[b] : -1;
                 return ra < rb;
             });
 
-            for (int j = 0; j < 13; j++) {
+            for (int j = 0; j < CHAR_STAT_COUNT; j++) {
                 int i = order[j];
                 if (rowY > py + ph - 26) break;
                 int gms = g_app->charGames[i], wns = g_app->charWins[i];

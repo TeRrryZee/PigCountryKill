@@ -62,6 +62,50 @@ int GameEngine::countAllCards() const {
     return count;
 }
 
+bool GameEngine::validateCardOwnership(std::string* error) const {
+    int seen[DECK_SIZE] = {0};
+
+    auto fail = [&](const std::string& message) {
+        if (error) *error = message;
+        return false;
+    };
+
+    auto addCard = [&](unsigned char card, const std::string& owner) -> bool {
+        int id = (int)card;
+        if (id < 0 || id >= DECK_SIZE)
+            return fail(owner + " has invalid card id " + std::to_string(id));
+        seen[id]++;
+        if (seen[id] > 1)
+            return fail("card " + std::to_string(id) + " appears more than once at " + owner);
+        return true;
+    };
+
+    for (unsigned char card : m_cardPile)
+        if (!addCard(card, "draw pile")) return false;
+    for (unsigned char card : m_discardPile)
+        if (!addCard(card, "discard pile")) return false;
+
+    for (int i = 0; i < (int)m_players.size(); ++i) {
+        const Player& p = m_players[i];
+        std::string owner = "player " + std::to_string(i + 1);
+        for (unsigned char card : p.hand)
+            if (!addCard(card, owner + " hand")) return false;
+        if (p.weapon != 0xFF && !addCard(p.weapon, owner + " weapon")) return false;
+        if (p.armor != 0xFF && !addCard(p.armor, owner + " armor")) return false;
+        if (p.mount_p1 != 0xFF && !addCard(p.mount_p1, owner + " +1 mount")) return false;
+        if (p.mount_m1 != 0xFF && !addCard(p.mount_m1, owner + " -1 mount")) return false;
+        if (p.delayed != 0xFF && !addCard(p.delayed, owner + " delayed area")) return false;
+    }
+
+    for (int id = 0; id < DECK_SIZE; ++id) {
+        if (seen[id] == 0)
+            return fail("card " + std::to_string(id) + " is missing");
+    }
+
+    if (error) error->clear();
+    return true;
+}
+
 // 从牌组.txt加载自定义牌组
 void GameEngine::loadCustomDeck() {
     // 使用硬编码的162张牌组(CARD_DEFS)，无需运行时解析
@@ -125,6 +169,42 @@ void GameEngine::checkWin() {
     int aliveCnt = 0, spyAlive = 0;
     for (auto& p : m_players) { if (p.alive) { aliveCnt++; if (p.identity == ID_NJ) spyAlive = 1; } }
     if (aliveCnt == 1 && spyAlive) { m_gameOver = true; m_gameResult = "内奸"; }
+}
+
+void GameEngine::checkRoundLimit() {
+    if (m_gameOver || g_app->mode == MODE_TEAM_BATTLE) return;
+    constexpr int MAX_CLASSIC_ROUNDS = 60;
+    if (m_round <= MAX_CLASSIC_ROUNDS) return;
+
+    int loyalHp = 0, rebelHp = 0, spyHp = 0;
+    int loyalAlive = 0, rebelAlive = 0, spyAlive = 0;
+    for (const auto& p : m_players) {
+        if (!p.alive) continue;
+        if (p.identity == ID_FP) {
+            rebelAlive++;
+            rebelHp += p.hp;
+        } else if (p.identity == ID_NJ) {
+            spyAlive++;
+            spyHp += p.hp;
+        } else {
+            loyalAlive++;
+            loyalHp += p.hp;
+        }
+    }
+
+    int loyalScore = loyalAlive * 10 + loyalHp;
+    int rebelScore = rebelAlive * 10 + rebelHp;
+    int spyScore = spyAlive * 10 + spyHp;
+
+    if (spyScore > loyalScore && spyScore > rebelScore) {
+        m_gameResult = "内奸";
+    } else if (rebelScore > loyalScore) {
+        m_gameResult = "反猪";
+    } else {
+        m_gameResult = "主猪";
+    }
+    m_gameOver = true;
+    log("经典局超过60轮，按存活势力裁定：" + m_gameResult);
 }
 
 // ==================== 摸牌 ====================
@@ -324,7 +404,8 @@ void GameEngine::playerDie(int killer, int dead) {
     if (d.armor   != 0xFF) { m_discardPile.push_back(d.armor);   d.armor   = 0xFF; }
     if (d.mount_p1!= 0xFF) { m_discardPile.push_back(d.mount_p1);d.mount_p1= 0xFF; }
     if (d.mount_m1!= 0xFF) { m_discardPile.push_back(d.mount_m1);d.mount_m1= 0xFF; }
-    d.delayed = 0xFF; d.kill_used = 0;
+    if (d.delayed != 0xFF) { m_discardPile.push_back(d.delayed); d.delayed = 0xFF; }
+    d.kill_used = 0;
     d.wine_buff = false;
     d.is_loyal = d.is_rebel = d.is_anti_mp = false;
 
@@ -337,6 +418,7 @@ void GameEngine::playerDie(int killer, int dead) {
         if (mp.armor   !=0xFF) { m_discardPile.push_back(mp.armor);   mp.armor   =0xFF; }
         if (mp.mount_p1!=0xFF) { m_discardPile.push_back(mp.mount_p1); mp.mount_p1=0xFF; }
         if (mp.mount_m1!=0xFF) { m_discardPile.push_back(mp.mount_m1); mp.mount_m1=0xFF; }
+        if (mp.delayed !=0xFF) { m_discardPile.push_back(mp.delayed);  mp.delayed =0xFF; }
         log("主猪杀死忠猪！清空所有手牌和装备！");
     }
     checkWin();
@@ -358,7 +440,6 @@ bool GameEngine::useWuxie(int start, int target, bool help) {
                     can = useWuxieFallback(i, target, help);
 
                 if (!can) continue;
-                unsigned char jid = *it;
                 m_discardPile.push_back(*it); p.hand.erase(it);
                 // 主猪身份明牌，不设跳忠/跳反标记
                 if (p.identity != ID_MP) {
@@ -409,27 +490,7 @@ void GameEngine::areaSpell(int caster, char type) {
             if (ct == tt) continue;
         }
         // 无懈可击 (帮被指定者抵消)
-        bool negated = false;
-        int checkStart = caster;
-        do {
-            if (!isAlive(checkStart)) { checkStart = nextAlive(checkStart); continue; }
-            auto& hp = m_players[checkStart-1].hand;
-            auto it = std::find_if(hp.begin(), hp.end(),
-                                   [](unsigned char c){ return cardType(c) == 'J'; });
-            if (it == hp.end()) { checkStart = nextAlive(checkStart); continue; }
-            bool can = false;
-            if (checkStart == caster)
-                can = m_players[checkStart-1].identity == ID_FP && m_players[i-1].is_rebel;
-            else if (m_players[checkStart-1].is_rebel)
-                can = m_players[i-1].is_rebel;
-            if (can) {
-                m_discardPile.push_back(*it); hp.erase(it); negated = true;
-                log("玩家" + std::to_string(checkStart) + " 使用无懈可击，抵消" + name + "对玩家" + std::to_string(i));
-                break;
-            }
-            checkStart = nextAlive(checkStart);
-        } while (checkStart != caster);
-        if (negated) continue;
+        if (useWuxie(caster, i, true)) continue;
 
         // 防具八卦阵自动判定
         if (need == 'D' && m_players[i-1].armor != 0xFF &&
@@ -571,6 +632,7 @@ void GameEngine::borrowKnife(int caster) {
 // ==================== 延时锦囊 ====================
 void GameEngine::placeDelayed(int target, unsigned char cardId) {
     if (m_players[target-1].delayed != 0xFF) {
+        m_discardPile.push_back(m_players[target-1].delayed);
         log("玩家" + std::to_string(target) + " 判定区已有牌，覆盖");
     }
     m_players[target-1].delayed = cardId;
@@ -607,7 +669,7 @@ bool GameEngine::checkDelayed(int pid) {
         } else {
             log("判定不中，闪电传给下一家");
             int next = nextAlive(pid);
-            m_players[next-1].delayed = dc;  // 闪电传递，不弃
+            placeDelayed(next, dc);  // 闪电传递，不弃
         }
     } else if (cardType(dc) == 'U') { // 兵粮寸断
         unsigned char judge = drawOne();
@@ -666,28 +728,30 @@ void GameEngine::replaceEquipment(int pid, unsigned char cardId) {
 ActionInfo GameEngine::playKill(int pid, unsigned char cardId) {
     ActionInfo ai; ai.from = pid; ai.card = cardId;
     Player& p = m_players[pid-1];
-    if (p.flipped) return ActionInfo();  // 困困猪翻面不能出杀
-    const CardDef& def = cardDef(cardId);
-
+    auto restoreCard = [&]() { p.hand.push_front(cardId); };
+    if (p.flipped) { restoreCard(); return ActionInfo(); }  // 困困猪翻面不能出杀
     int tar = findTarget(pid);
-    if (!tar) return ActionInfo();
+    if (!tar) { restoreCard(); return ActionInfo(); }
     // 团队模式最后防线：目标必须是敌对队伍
     if (g_app->mode == MODE_TEAM_BATTLE && g_app->teamBattle.playerTeam(tar) == g_app->teamBattle.playerTeam(pid))
-        return ActionInfo();
-    if (onTargeting(pid, tar, cardId)) return ActionInfo();
+        { restoreCard(); return ActionInfo(); }
+    if (onTargeting(pid, tar, cardId)) { m_discardPile.push_back(cardId); return ActionInfo(); }
     const Player& tp = m_players[tar-1];
-    if (tp.flipped && isKunkun(tp.character)) return ActionInfo();
+    if (tp.flipped && isKunkun(tp.character)) { restoreCard(); return ActionInfo(); }
     int wpRange = (p.weapon != 0xFF) ? cardDef(p.weapon).range : 1;
     if (tar && distance(pid, tar) > wpRange) {
-        // 距离不足，尝试找一个范围内的目标
+        // 距离不足，尝试找一个范围内的目标（排除队友）
         int alt = 0;
         for (int i = nextAlive(pid); i != pid; i = nextAlive(i)) {
-            if (distance(pid, i) <= wpRange) { alt = i; break; }
+            if (distance(pid, i) > wpRange) continue;
+            if (g_app->mode == MODE_TEAM_BATTLE && g_app->teamBattle.playerTeam(i) == g_app->teamBattle.playerTeam(pid))
+                continue;
+            alt = i; break;
         }
-        if (!alt) { ai.type = ActionInfo::NONE; return ai; } // 杀不了
+        if (!alt) { ai.type = ActionInfo::NONE; restoreCard(); return ai; } // 杀不了
         tar = alt;
     }
-    if (!tar) { ai.type = ActionInfo::NONE; return ai; }
+    if (!tar) { ai.type = ActionInfo::NONE; restoreCard(); return ai; }
 
     ai.type = ActionInfo::KILL; ai.to = tar;
     ai.msg = "玩家" + std::to_string(pid) + " 对 玩家" + std::to_string(tar) + " 使用杀！";
@@ -804,6 +868,7 @@ ActionInfo GameEngine::playKill(int pid, unsigned char cardId) {
             }
         }
     }
+    m_discardPile.push_back(cardId);
     return ai;
 }
 
@@ -811,10 +876,11 @@ ActionInfo GameEngine::playKill(int pid, unsigned char cardId) {
 ActionInfo GameEngine::playKillTargeted(int pid, unsigned char cardId, int tar) {
     ActionInfo ai; ai.from = pid; ai.card = cardId;
     Player& p = m_players[pid-1];
-    if (p.flipped) return ActionInfo();
-    if (onTargeting(pid, tar, cardId)) return ActionInfo();
+    auto restoreCard = [&]() { p.hand.push_front(cardId); };
+    if (p.flipped || tar <= 0 || tar > m_n || !isAlive(tar) || tar == pid) { restoreCard(); return ActionInfo(); }
+    if (onTargeting(pid, tar, cardId)) { m_discardPile.push_back(cardId); return ActionInfo(); }
     const Player& tp = m_players[tar-1];
-    if (tp.flipped && isKunkun(tp.character)) return ActionInfo();
+    if (tp.flipped && isKunkun(tp.character)) { restoreCard(); return ActionInfo(); }
 
     ai.type = ActionInfo::KILL; ai.to = tar;
     ai.msg = "玩家" + std::to_string(pid) + " 对 玩家" + std::to_string(tar) + " 使用杀！";
@@ -910,6 +976,7 @@ ActionInfo GameEngine::playKillTargeted(int pid, unsigned char cardId, int tar) 
             log("雌雄双股剑效果：玩家" + std::to_string(tar) + " 弃1牌");
         }
     }
+    m_discardPile.push_back(cardId);
     return ai;
 }
 
@@ -933,6 +1000,7 @@ ActionInfo GameEngine::playOneCard(int pid) {
     p.accumCards++;
     char ct = cardType(cardId);
     bool used = true;
+    bool staysInPlay = false;
 
     if (ct == 'P') {
         if (p.hp < p.maxHp) {
@@ -1076,19 +1144,19 @@ ActionInfo GameEngine::playOneCard(int pid) {
         if (tar && (g_app->mode != MODE_TEAM_BATTLE || g_app->teamBattle.playerTeam(tar) != g_app->teamBattle.playerTeam(pid))) {
             ai.type = ActionInfo::DELAYED; ai.to = tar;
             ai.msg = "玩家" + std::to_string(pid) + " 贴兵粮寸断→玩家" + std::to_string(tar);
-            log(ai.msg); placeDelayed(tar, cardId);
+            log(ai.msg); placeDelayed(tar, cardId); staysInPlay = true;
         } else { used = false; }
     }
     else if (ct == 'L') { int tar = findTarget(pid);
         if (tar && (g_app->mode != MODE_TEAM_BATTLE || g_app->teamBattle.playerTeam(tar) != g_app->teamBattle.playerTeam(pid))) {
             ai.type = ActionInfo::DELAYED; ai.to = tar;
             ai.msg = "玩家" + std::to_string(pid) + " 贴乐不思蜀→玩家" + std::to_string(tar);
-            log(ai.msg); placeDelayed(tar, cardId);
+            log(ai.msg); placeDelayed(tar, cardId); staysInPlay = true;
         } else { used = false; } }
     else if (ct == 'T') {
         ai.type = ActionInfo::DELAYED; ai.to = pid;
         ai.msg = "玩家" + std::to_string(pid) + " 使用闪电！";
-        log(ai.msg); placeDelayed(pid, cardId);
+        log(ai.msg); placeDelayed(pid, cardId); staysInPlay = true;
     }
     else if (ct == 'H') { // 五谷丰登: 简化处理
         ai.type = ActionInfo::DRAW; ai.to = 0;
@@ -1101,7 +1169,7 @@ ActionInfo GameEngine::playOneCard(int pid) {
     else { used = false; }
 
     if (!used) p.hand.push_back(cardId);
-    else m_discardPile.push_back(cardId);
+    else if (!staysInPlay) m_discardPile.push_back(cardId);
     return ai;
 }
 
@@ -1111,6 +1179,7 @@ ActionInfo GameEngine::executeCardDecision(int pid, unsigned char cardId, int ta
     Player& p = m_players[pid-1];
     p.accumCards++;
     char ct = cardType(cardId);
+    bool staysInPlay = false;
 
     // 团队模式：绝不操作队友（桃和装备除外）
     if (g_app->mode == MODE_TEAM_BATTLE && target > 0 && ct != 'P' && ct != 'E') {
@@ -1231,17 +1300,17 @@ ActionInfo GameEngine::executeCardDecision(int pid, unsigned char cardId, int ta
     else if (ct == 'U') {
         ai.type = ActionInfo::DELAYED; ai.to = target;
         ai.msg = "玩家" + std::to_string(pid) + " 贴兵粮寸断→玩家" + std::to_string(target);
-        log(ai.msg); placeDelayed(target, cardId);
+        log(ai.msg); placeDelayed(target, cardId); staysInPlay = true;
     }
     else if (ct == 'L') {
         ai.type = ActionInfo::DELAYED; ai.to = target;
         ai.msg = "玩家" + std::to_string(pid) + " 贴乐不思蜀→玩家" + std::to_string(target);
-        log(ai.msg); placeDelayed(target, cardId);
+        log(ai.msg); placeDelayed(target, cardId); staysInPlay = true;
     }
     else if (ct == 'T') {
         ai.type = ActionInfo::DELAYED; ai.to = pid;
         ai.msg = "玩家" + std::to_string(pid) + " 使用闪电！";
-        log(ai.msg); placeDelayed(pid, cardId);
+        log(ai.msg); placeDelayed(pid, cardId); staysInPlay = true;
     }
     else if (ct == 'H') {
         ai.type = ActionInfo::DRAW; ai.to = 0;
@@ -1252,7 +1321,7 @@ ActionInfo GameEngine::executeCardDecision(int pid, unsigned char cardId, int ta
         for (int i = 1; i <= m_n; i++) if (isAlive(i)) drawCard(i, 1);
     }
 
-    m_discardPile.push_back(cardId);
+    if (!staysInPlay) m_discardPile.push_back(cardId);
     return ai;
 }
 
@@ -1263,6 +1332,14 @@ int GameEngine::findTargetFallback(int pid) {
 
 bool GameEngine::useWuxieFallback(int decider, int target, bool help) {
     const Player& p = m_players[decider-1];
+
+    // 团队模式：按队伍判定
+    if (g_app->mode == MODE_TEAM_BATTLE) {
+        Team dt = g_app->teamBattle.playerTeam(decider);
+        Team tt = g_app->teamBattle.playerTeam(target);
+        return help ? (dt == tt) : (dt != tt);
+    }
+
     if (help)
         return (p.identity == ID_MP && (target == 1 || m_players[target-1].is_loyal)) ||
                (p.identity == ID_ZP && (target == 1 || m_players[target-1].is_loyal)) ||
@@ -1296,8 +1373,7 @@ ActionInfo GameEngine::step() {
 
     if (m_phase == PHASE_DRAW) {
         DBG("step: PHASE_DRAW entry");
-        if (onDrawPhase(m_currentPlayer, m_drawCount))
-            ;
+        (void)onDrawPhase(m_currentPlayer, m_drawCount);
         DBG("step: after onDrawPhase");
         if (m_drawCount > 0) {
             unsigned char c = drawOne();
@@ -1346,8 +1422,12 @@ ActionInfo GameEngine::step() {
                 if (it != p.hand.end()) {
                     p.hand.erase(it);
                     log("[AI] 玩家" + std::to_string(m_currentPlayer) + "(" + charName(m_players[m_currentPlayer-1].character) + ") 使用 " + std::string(cardName(d.card)) + " → 玩家" + std::to_string(d.target));
-                    return executeCardDecision(m_currentPlayer, d.card, d.target);
+                    ActionInfo ai = executeCardDecision(m_currentPlayer, d.card, d.target);
+                    if (ai.type == ActionInfo::NONE)
+                        m_phase = PHASE_END;
+                    return ai;
                 }
+                m_phase = PHASE_END;
                 return {};
             }
             m_phase = PHASE_END;
@@ -1388,8 +1468,11 @@ ActionInfo GameEngine::step() {
         log(ai.msg);
         int prevPlayer = m_currentPlayer;
         m_currentPlayer = nextAlive(m_currentPlayer);
-        if (m_currentPlayer <= prevPlayer)  // wrapped around
+        if (m_currentPlayer <= prevPlayer) {  // wrapped around
+            m_round++;
             onRoundStart();
+            checkRoundLimit();
+        }
         m_phase = PHASE_START;
         return ai;
     }
@@ -1404,10 +1487,11 @@ void GameEngine::initRandom() {
 }
 
 void GameEngine::initFixed(int cnt) {
-    m_players.clear(); m_cardPile.clear(); m_log.clear();
+    m_players.clear(); m_cardPile.clear(); m_discardPile.clear(); m_log.clear();
     m_aiPlan.clear();
     m_gameOver = false; m_gameResult = "";
     m_currentPlayer = 1;
+    m_round = 1;
     m_phase = PHASE_START;
     m_n = cnt < 5 ? 5 : (cnt > 10 ? 10 : cnt);
     m_players.resize(m_n);
@@ -1585,6 +1669,7 @@ void GameEngine::onPlayPhase(int pid) {
 }
 
 bool GameEngine::onTargeting(int from, int to, unsigned char cardId) {
+    (void)from;
     const Player& tp = m_players[to-1];
 
     // 嘉豪猪-是嘉豪：每轮1次，被指定为目标时展示牌堆顶，若♥则无效

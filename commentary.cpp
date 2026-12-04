@@ -6,7 +6,8 @@
 static const char* pick(int n, const char* lines[]) { return lines[rand() % n]; }
 
 // 获取角色梗台词
-static const char* charFlavor(PigCharacter c, int context) {
+[[maybe_unused]] static const char* charFlavor(PigCharacter c, int context) {
+    (void)context;
     // context: 0=攻击 1=受伤 2=回复 3=死亡 4=得意
     switch (c) {
         case CHAR_CUIPI:

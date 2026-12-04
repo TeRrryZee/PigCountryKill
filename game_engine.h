@@ -139,6 +139,7 @@ public:
     void clearAiPlan() { m_aiPlan.clear(); }
     Phase currentPhase() const { return m_phase; }
     int countAllCards() const;  // 验证牌总数=162
+    bool validateCardOwnership(std::string* error = nullptr) const;
     void loadCustomDeck();      // 从牌组.txt加载自定义牌组
 
 private:
@@ -147,6 +148,7 @@ private:
     bool isAlive(int id) const;
     int  nextAlive(int now) const;
     void checkWin();
+    void checkRoundLimit();
     void drawCard(int pid, int cnt);
 
     // 距离
@@ -206,6 +208,7 @@ private:
     std::deque<unsigned char> m_discardPile;
     int  m_n = 0;
     int  m_currentPlayer = 1;
+    int  m_round          = 1;
     bool m_gameOver      = false;
     std::string m_gameResult;
 

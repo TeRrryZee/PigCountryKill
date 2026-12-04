@@ -21,7 +21,7 @@ using namespace Gdiplus;
 enum { ID_BTN_PLAY = 1001, ID_BTN_STEP, ID_BTN_RESET, ID_SLIDER };
 
 // ==================== 常量 ====================
-constexpr const char* APP_VERSION = "v1.71";
+constexpr const char* APP_VERSION = "v1.72";
 constexpr double CARD_W      = 92.0;
 constexpr double CARD_H      = 108.0;
 constexpr int    TIMER_ID    = 1;
@@ -85,13 +85,13 @@ struct AppState {
     int             betInputAmount = 500;
     bool            battleSettled = false;
     // 胜率统计（扩展版）
-    int charWins[13]     = {0};  // 胜利次数
-    int charGames[13]    = {0};  // 出场次数
-    int charSurvive[13]  = {0};  // 存活到胜利
-    int charKills[13]    = {0};  // 击杀数
-    int charDamage[13]   = {0};  // 总伤害量
-    int charRounds[13]   = {0};  // 参战回合数
-    int charCards[13]    = {0};  // 出牌数（含伤害牌）
+    int charWins[CHAR_STAT_COUNT]     = {0};  // 胜利次数
+    int charGames[CHAR_STAT_COUNT]    = {0};  // 出场次数
+    int charSurvive[CHAR_STAT_COUNT]  = {0};  // 存活到胜利
+    int charKills[CHAR_STAT_COUNT]    = {0};  // 击杀数
+    int charDamage[CHAR_STAT_COUNT]   = {0};  // 总伤害量
+    int charRounds[CHAR_STAT_COUNT]   = {0};  // 参战回合数
+    int charCards[CHAR_STAT_COUNT]    = {0};  // 出牌数（含伤害牌）
     int redWins = 0;             // 红队先手胜利次数
     int blueWins = 0;            // 蓝队后手胜利次数
     int totalGames = 0;          // 总局数

@@ -38,14 +38,14 @@ public:
                               int roundNum, const std::vector<std::string>& battleLog);
 
     // 胜率统计（扩展版）
-    static void loadStats(int wins[13], int games[13], int surv[13], int kills[13],
-                          int dmg[13], int rnds[13], int cards[13],
+    static void loadStats(int wins[CHAR_STAT_COUNT], int games[CHAR_STAT_COUNT], int surv[CHAR_STAT_COUNT], int kills[CHAR_STAT_COUNT],
+                          int dmg[CHAR_STAT_COUNT], int rnds[CHAR_STAT_COUNT], int cards[CHAR_STAT_COUNT],
                           int& redW, int& blueW, int& total);
-    static void saveStats(const int wins[13], const int games[13], const int surv[13],
-                          const int kills[13], const int dmg[13], const int rnds[13],
-                          const int cards[13], int redW, int blueW, int total);
-    static void updateStats(int wins[13], int games[13], int surv[13], int kills[13],
-                            int dmg[13], int rnds[13], int cards[13],
+    static void saveStats(const int wins[CHAR_STAT_COUNT], const int games[CHAR_STAT_COUNT], const int surv[CHAR_STAT_COUNT],
+                          const int kills[CHAR_STAT_COUNT], const int dmg[CHAR_STAT_COUNT], const int rnds[CHAR_STAT_COUNT],
+                          const int cards[CHAR_STAT_COUNT], int redW, int blueW, int total);
+    static void updateStats(int wins[CHAR_STAT_COUNT], int games[CHAR_STAT_COUNT], int surv[CHAR_STAT_COUNT], int kills[CHAR_STAT_COUNT],
+                            int dmg[CHAR_STAT_COUNT], int rnds[CHAR_STAT_COUNT], int cards[CHAR_STAT_COUNT],
                             int& redW, int& blueW, int& total,
                             Team winner, const PigCharacter red[5], const PigCharacter blue[5],
                             const Player* players);

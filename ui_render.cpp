@@ -865,7 +865,7 @@ void drawToolbar(HDC hdc, int w, int y) {
             else
                 if (g_app->devMode) {
                     int bestC = 0; double bestR = 0;
-                    for (int i = 0; i < 13; i++) {
+                    for (int i = 0; i < CHAR_STAT_COUNT; i++) {
                         if (g_app->charGames[i] > 0) {
                             double r = (double)g_app->charWins[i] / g_app->charGames[i] * 100;
                             if (r > bestR) { bestR = r; bestC = i; }
@@ -945,7 +945,7 @@ void drawToolbarGdi(Graphics& g, int w, int th) {
             else
                 if (g_app->devMode) {
                     int bestC = 0; double bestR = 0;
-                    for (int i = 0; i < 13; i++) {
+                    for (int i = 0; i < CHAR_STAT_COUNT; i++) {
                         if (g_app->charGames[i] > 0) {
                             double r = (double)g_app->charWins[i] / g_app->charGames[i] * 100;
                             if (r > bestR) { bestR = r; bestC = i; }
