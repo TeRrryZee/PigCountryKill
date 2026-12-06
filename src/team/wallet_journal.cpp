@@ -13,6 +13,12 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include "core/logger.h"
@@ -198,6 +204,8 @@ void WalletJournal::close() {
     closeNativeHandle();
     isOpen_        = false;
     corruptLocked_ = false;
+    writePoisoned_ = false;
+    lastIoError_.clear();
     balance_       = 0;
     nextSeqNo_     = 1;
     maxSeenTxId_   = 0;
@@ -227,10 +235,43 @@ bool WalletJournal::openNativeHandle(const std::string& path, bool createIfMissi
     nativeHandle_ = static_cast<void*>(h);
     return true;
 #else
-    (void)path;
-    (void)createIfMissing;
-    if (err) *err = "Non-Windows WAL handle not supported";
-    return false;
+    int flags = O_RDWR | O_CLOEXEC;
+    if (createIfMissing) {
+        flags |= O_CREAT;
+    }
+    int fd = -1;
+    do {
+        fd = ::open(path.c_str(), flags, static_cast<mode_t>(0644));
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) {
+        const int e = errno;
+        if (err) {
+            *err = "open() failed, errno=" + std::to_string(e) + " (" + std::strerror(e) + ")";
+        }
+        return false;
+    }
+
+    int lockRc = 0;
+    do {
+        lockRc = ::flock(fd, LOCK_EX | LOCK_NB);
+    } while (lockRc < 0 && errno == EINTR);
+    if (lockRc < 0) {
+        const int e = errno;
+        ::close(fd);
+        if (err) {
+            if (e == EWOULDBLOCK || e == EAGAIN) {
+                *err = "flock(LOCK_EX|LOCK_NB) failed: ledger already exclusively locked (errno=" +
+                       std::to_string(e) + ")";
+            } else {
+                *err = "flock(LOCK_EX|LOCK_NB) failed, errno=" + std::to_string(e) +
+                       " (" + std::strerror(e) + ")";
+            }
+        }
+        return false;
+    }
+
+    nativeFd_ = fd;
+    return true;
 #endif
 }
 
@@ -239,6 +280,11 @@ void WalletJournal::closeNativeHandle() {
     if (nativeHandle_ != nullptr) {
         CloseHandle(static_cast<HANDLE>(nativeHandle_));
         nativeHandle_ = nullptr;
+    }
+#else
+    if (nativeFd_ >= 0) {
+        ::close(nativeFd_);
+        nativeFd_ = -1;
     }
 #endif
 }
@@ -252,26 +298,52 @@ bool WalletJournal::getFileSize(uint64_t& outSize) const {
     outSize = static_cast<uint64_t>(li.QuadPart);
     return true;
 #else
-    return false;
+    if (nativeFd_ < 0) return false;
+    struct stat st{};
+    if (::fstat(nativeFd_, &st) != 0) return false;
+    if (st.st_size < 0) return false;
+    outSize = static_cast<uint64_t>(st.st_size);
+    return true;
 #endif
 }
 
-bool WalletJournal::truncateTo(uint64_t newSize) const {
+bool WalletJournal::truncateTo(uint64_t newSize, uint32_t* outSysErr) const {
+    if (outSysErr) *outSysErr = 0;
 #ifdef _WIN32
     if (!nativeHandle_) return false;
     LARGE_INTEGER li{};
     li.QuadPart = static_cast<LONGLONG>(newSize);
     if (!SetFilePointerEx(static_cast<HANDLE>(nativeHandle_), li, nullptr, FILE_BEGIN)) {
+        if (outSysErr) *outSysErr = GetLastError();
         return false;
     }
     if (!SetEndOfFile(static_cast<HANDLE>(nativeHandle_))) {
+        if (outSysErr) *outSysErr = GetLastError();
         return false;
     }
-    FlushFileBuffers(static_cast<HANDLE>(nativeHandle_));
+    if (!FlushFileBuffers(static_cast<HANDLE>(nativeHandle_))) {
+        if (outSysErr) *outSysErr = GetLastError();
+        return false;
+    }
     return true;
 #else
-    (void)newSize;
-    return false;
+    if (nativeFd_ < 0) return false;
+    int rc = 0;
+    do {
+        rc = ::ftruncate(nativeFd_, static_cast<off_t>(newSize));
+    } while (rc < 0 && errno == EINTR);
+    if (rc < 0) {
+        if (outSysErr) *outSysErr = static_cast<uint32_t>(errno);
+        return false;
+    }
+    do {
+        rc = ::fsync(nativeFd_);
+    } while (rc < 0 && errno == EINTR);
+    if (rc < 0) {
+        if (outSysErr) *outSysErr = static_cast<uint32_t>(errno);
+        return false;
+    }
+    return true;
 #endif
 }
 
@@ -300,41 +372,101 @@ bool WalletJournal::readAllBytes(std::vector<uint8_t>& outBytes) const {
     outBytes.resize(offset);
     return true;
 #else
-    return false;
+    if (nativeFd_ < 0) return false;
+    uint64_t sz = 0;
+    if (!getFileSize(sz)) return false;
+    if (sz == 0) return true;
+    if (::lseek(nativeFd_, 0, SEEK_SET) == static_cast<off_t>(-1)) {
+        return false;
+    }
+    outBytes.resize(static_cast<size_t>(sz));
+    size_t offset = 0;
+    while (offset < outBytes.size()) {
+        const size_t chunk = std::min<size_t>(outBytes.size() - offset, 1U << 20);
+        ssize_t readNow = 0;
+        do {
+            readNow = ::read(nativeFd_, outBytes.data() + offset, chunk);
+        } while (readNow < 0 && errno == EINTR);
+        if (readNow < 0) {
+            outBytes.clear();
+            return false;
+        }
+        if (readNow == 0) break;
+        offset += static_cast<size_t>(readNow);
+    }
+    outBytes.resize(offset);
+    return true;
 #endif
 }
 
-bool WalletJournal::writeExactAndFlush(const uint8_t* data, size_t len, uint32_t* outWinErr) {
-    if (outWinErr) *outWinErr = 0;
+void WalletJournal::handleWriteFailureRollback(uint64_t prevSize, const char* origStage, uint32_t origErr) {
+    uint32_t rbErr = 0;
+    bool rbOk = false;
+    if (rollbackFaultForTest_) {
+        rbOk = false;
+#ifdef _WIN32
+        rbErr = ERROR_IO_DEVICE;
+#else
+        rbErr = static_cast<uint32_t>(EIO);
+#endif
+    } else {
+        rbOk = truncateTo(prevSize, &rbErr);
+    }
+
+    if (!rbOk) {
+        writePoisoned_ = true;
+        lastIoError_ = std::string("WAL write/flush failed (stage=") + origStage +
+                       ", err=" + std::to_string(origErr) +
+                       ") AND rollback failed (truncate/fsync to " + std::to_string(prevSize) +
+                       " bytes, rollbackErr=" + std::to_string(rbErr) +
+                       "); handle poisoned until reopen";
+    } else {
+        lastIoError_ = std::string("WAL write/flush failed (stage=") + origStage +
+                       ", err=" + std::to_string(origErr) +
+                       "); rolled back cleanly to " + std::to_string(prevSize) + " bytes";
+    }
+    Logger::instance().log(LogLevel::Error, "WAL", lastIoError_);
+}
+
+bool WalletJournal::writeExactAndFlush(const uint8_t* data, size_t len, uint32_t* outSysErr) {
+    if (outSysErr) *outSysErr = 0;
 #ifdef _WIN32
     if (!nativeHandle_) return false;
     HANDLE h = static_cast<HANDLE>(nativeHandle_);
 
     uint64_t prevSize = 0;
     if (!getFileSize(prevSize)) {
-        if (outWinErr) *outWinErr = GetLastError();
+        const DWORD e = GetLastError();
+        if (outSysErr) *outSysErr = e;
+        lastIoError_ = "WAL getFileSize failed before write, err=" + std::to_string(e);
+        Logger::instance().log(LogLevel::Error, "WAL", lastIoError_);
         return false;
     }
 
     LARGE_INTEGER endPos{};
     endPos.QuadPart = static_cast<LONGLONG>(prevSize);
     if (!SetFilePointerEx(h, endPos, nullptr, FILE_BEGIN)) {
-        if (outWinErr) *outWinErr = GetLastError();
+        const DWORD e = GetLastError();
+        if (outSysErr) *outSysErr = e;
+        lastIoError_ = "WAL SetFilePointerEx failed before write, err=" + std::to_string(e);
+        Logger::instance().log(LogLevel::Error, "WAL", lastIoError_);
         return false;
     }
 
     // 故障注入：模拟 WriteFile 返回 0 或仅写入半帧后失败
     if (ioFaultMode_ == JournalIoFaultMode::FailWriteZero) {
-        if (outWinErr) *outWinErr = ERROR_WRITE_FAULT;
-        truncateTo(prevSize);
+        const uint32_t e = ERROR_WRITE_FAULT;
+        if (outSysErr) *outSysErr = e;
+        handleWriteFailureRollback(prevSize, "write(zero)", e);
         return false;
     }
     if (ioFaultMode_ == JournalIoFaultMode::FailWritePartial) {
         const size_t half = std::max<size_t>(1, len / 2);
         DWORD written = 0;
         WriteFile(h, data, static_cast<DWORD>(half), &written, nullptr);
-        if (outWinErr) *outWinErr = ERROR_DISK_FULL;
-        truncateTo(prevSize);
+        const uint32_t e = ERROR_DISK_FULL;
+        if (outSysErr) *outSysErr = e;
+        handleWriteFailureRollback(prevSize, "write(partial)", e);
         return false;
     }
 
@@ -343,29 +475,108 @@ bool WalletJournal::writeExactAndFlush(const uint8_t* data, size_t len, uint32_t
         DWORD writtenNow = 0;
         const DWORD toWrite = static_cast<DWORD>(len - writtenTotal);
         if (!WriteFile(h, data + writtenTotal, toWrite, &writtenNow, nullptr) || writtenNow == 0) {
-            if (outWinErr) *outWinErr = GetLastError();
-            truncateTo(prevSize);
+            const DWORD e = GetLastError();
+            if (outSysErr) *outSysErr = e;
+            handleWriteFailureRollback(prevSize, "WriteFile", e);
             return false;
         }
         writtenTotal += static_cast<size_t>(writtenNow);
     }
 
     if (ioFaultMode_ == JournalIoFaultMode::FailFlush) {
-        if (outWinErr) *outWinErr = ERROR_IO_DEVICE;
-        truncateTo(prevSize);
+        const uint32_t e = ERROR_IO_DEVICE;
+        if (outSysErr) *outSysErr = e;
+        handleWriteFailureRollback(prevSize, "FlushFileBuffers(injected)", e);
         return false;
     }
 
     if (!FlushFileBuffers(h)) {
-        if (outWinErr) *outWinErr = GetLastError();
-        truncateTo(prevSize);
+        const DWORD e = GetLastError();
+        if (outSysErr) *outSysErr = e;
+        handleWriteFailureRollback(prevSize, "FlushFileBuffers", e);
         return false;
     }
+    lastIoError_.clear();
     return true;
 #else
-    (void)data;
-    (void)len;
-    return false;
+    if (nativeFd_ < 0) return false;
+
+    uint64_t prevSize = 0;
+    if (!getFileSize(prevSize)) {
+        const uint32_t e = static_cast<uint32_t>(errno);
+        if (outSysErr) *outSysErr = e;
+        lastIoError_ = "WAL fstat failed before write, errno=" + std::to_string(e);
+        Logger::instance().log(LogLevel::Error, "WAL", lastIoError_);
+        return false;
+    }
+
+    if (::lseek(nativeFd_, static_cast<off_t>(prevSize), SEEK_SET) == static_cast<off_t>(-1)) {
+        const uint32_t e = static_cast<uint32_t>(errno);
+        if (outSysErr) *outSysErr = e;
+        lastIoError_ = "WAL lseek failed before write, errno=" + std::to_string(e);
+        Logger::instance().log(LogLevel::Error, "WAL", lastIoError_);
+        return false;
+    }
+
+    // 故障注入：模拟写入返回 0 或仅写入半帧后失败
+    if (ioFaultMode_ == JournalIoFaultMode::FailWriteZero) {
+        const uint32_t e = static_cast<uint32_t>(EIO);
+        if (outSysErr) *outSysErr = e;
+        handleWriteFailureRollback(prevSize, "write(zero)", e);
+        return false;
+    }
+    if (ioFaultMode_ == JournalIoFaultMode::FailWritePartial) {
+        const size_t half = std::max<size_t>(1, len / 2);
+        size_t partialWritten = 0;
+        while (partialWritten < half) {
+            ssize_t n = 0;
+            do {
+                n = ::write(nativeFd_, data + partialWritten, half - partialWritten);
+            } while (n < 0 && errno == EINTR);
+            if (n <= 0) break;
+            partialWritten += static_cast<size_t>(n);
+        }
+        const uint32_t e = static_cast<uint32_t>(ENOSPC);
+        if (outSysErr) *outSysErr = e;
+        handleWriteFailureRollback(prevSize, "write(partial)", e);
+        return false;
+    }
+
+    size_t writtenTotal = 0;
+    while (writtenTotal < len) {
+        ssize_t writtenNow = 0;
+        do {
+            writtenNow = ::write(nativeFd_, data + writtenTotal, len - writtenTotal);
+        } while (writtenNow < 0 && errno == EINTR);
+        if (writtenNow <= 0) {
+            const uint32_t e = (writtenNow < 0) ? static_cast<uint32_t>(errno) : static_cast<uint32_t>(EIO);
+            if (outSysErr) *outSysErr = e;
+            handleWriteFailureRollback(prevSize, "write", e);
+            return false;
+        }
+        writtenTotal += static_cast<size_t>(writtenNow);
+    }
+
+    if (ioFaultMode_ == JournalIoFaultMode::FailFlush) {
+        const uint32_t e = static_cast<uint32_t>(EIO);
+        if (outSysErr) *outSysErr = e;
+        handleWriteFailureRollback(prevSize, "fsync(injected)", e);
+        return false;
+    }
+
+    int syncRc = 0;
+    do {
+        syncRc = ::fsync(nativeFd_);
+    } while (syncRc < 0 && errno == EINTR);
+    if (syncRc < 0) {
+        const uint32_t e = static_cast<uint32_t>(errno);
+        if (outSysErr) *outSysErr = e;
+        handleWriteFailureRollback(prevSize, "fsync", e);
+        return false;
+    }
+
+    lastIoError_.clear();
+    return true;
 #endif
 }
 
@@ -481,6 +692,12 @@ void WalletJournal::applyValidatedRecordInMemory(const JournalRecord& rec) {
 TxStatus WalletJournal::appendRecordWriteAhead(JournalRecord rec) {
     if (corruptLocked_) return TxStatus::CorruptJournal;
     if (!isOpen_) return TxStatus::JournalNotOpen;
+    if (writePoisoned_) {
+        Logger::instance().log(LogLevel::Error, "WAL",
+                               "Rejected write on poisoned WAL handle; reopen required. Previous error: " +
+                               lastIoError_);
+        return TxStatus::IoError;
+    }
 
     rec.magic           = kWalletJournalMagic;
     rec.walletSchemaVer = static_cast<uint16_t>(WALLET_SCHEMA_VERSION);
@@ -490,15 +707,16 @@ TxStatus WalletJournal::appendRecordWriteAhead(JournalRecord rec) {
     encodeJournalFrame(rec, frame);
     rec.crc32 = readLe32(frame.data() + 60);
 
-    uint32_t winErr = 0;
-    if (!writeExactAndFlush(frame.data(), frame.size(), &winErr)) {
-        Logger::instance().log(LogLevel::Error, "WAL",
-                               "appendRecordWriteAhead failed, rolled back file; winErr=" +
-                               std::to_string(winErr));
+    uint32_t sysErr = 0;
+    if (!writeExactAndFlush(frame.data(), frame.size(), &sysErr)) {
+        if (lastIoError_.empty()) {
+            lastIoError_ = "appendRecordWriteAhead failed; sysErr=" + std::to_string(sysErr);
+            Logger::instance().log(LogLevel::Error, "WAL", lastIoError_);
+        }
         return TxStatus::IoError;
     }
 
-    // 仅在磁盘写入并 FlushFileBuffers 成功后提交内存状态
+    // 仅在磁盘写入并 Flush/fsync 成功后提交内存状态
     applyValidatedRecordInMemory(rec);
     return TxStatus::Ok;
 }
@@ -522,15 +740,23 @@ JournalOpenReport WalletJournal::open(const std::string& dataDir) {
     const std::filesystem::path legacyBackupPath = dirPath / "pigcoins.dat.bak";
     journalPath_ = jnlPath.u8string();
 
-    const bool journalExisted = std::filesystem::exists(jnlPath, ec) &&
-                                std::filesystem::file_size(jnlPath, ec) > 0;
-
+    // 先打开原生句柄并立即获取独占写锁（POSIX flock LOCK_EX|LOCK_NB / Win32 独占写共享模式），
+    // 再检查文件长度、初始化头记录或执行恢复，防止并发打开者在持锁前观测或修改账本。
     std::string openErr;
     if (!openNativeHandle(journalPath_, true, &openErr)) {
         report.status = JournalOpenStatus::IoError;
         report.errorMessage = openErr;
         return report;
     }
+
+    uint64_t initialSize = 0;
+    if (!getFileSize(initialSize)) {
+        close();
+        report.status = JournalOpenStatus::IoError;
+        report.errorMessage = "getFileSize failed after acquiring exclusive handle";
+        return report;
+    }
+    const bool journalExisted = (initialSize > 0);
 
     if (!journalExisted) {
         isOpen_ = true;
@@ -552,9 +778,11 @@ JournalOpenReport WalletJournal::open(const std::string& dataDir) {
             rec.matchId    = 0;
             rec.amount     = legacyBalance;
             if (appendRecordWriteAhead(rec) != TxStatus::Ok) {
+                const std::string detail = lastIoError_;
                 close();
                 report.status = JournalOpenStatus::IoError;
-                report.errorMessage = "failed to write LegacyMigrate record";
+                report.errorMessage = "failed to write LegacyMigrate record" +
+                                      (detail.empty() ? std::string() : (": " + detail));
                 return report;
             }
             report.status = JournalOpenStatus::MigratedLegacy;
@@ -570,9 +798,11 @@ JournalOpenReport WalletJournal::open(const std::string& dataDir) {
         rec.matchId    = 0;
         rec.amount     = kDefaultBalance;
         if (appendRecordWriteAhead(rec) != TxStatus::Ok) {
+            const std::string detail = lastIoError_;
             close();
             report.status = JournalOpenStatus::IoError;
-            report.errorMessage = "failed to write InitGrant record";
+            report.errorMessage = "failed to write InitGrant record" +
+                                  (detail.empty() ? std::string() : (": " + detail));
             return report;
         }
         report.status = JournalOpenStatus::CreatedFresh;
@@ -640,10 +870,19 @@ JournalOpenReport WalletJournal::open(const std::string& dataDir) {
     const uint64_t validByteEnd = static_cast<uint64_t>(validFrameCount) * kWalletFrameSize;
     if (hitTailCorrupt || remainderBytes > 0) {
         report.truncatedTailBytes = static_cast<uint64_t>(bytes.size()) - validByteEnd;
-        if (!truncateTo(validByteEnd)) {
+        uint32_t truncErr = 0;
+        if (rollbackFaultForTest_ || !truncateTo(validByteEnd, &truncErr)) {
+            if (rollbackFaultForTest_ && truncErr == 0) {
+#ifdef _WIN32
+                truncErr = ERROR_IO_DEVICE;
+#else
+                truncErr = static_cast<uint32_t>(EIO);
+#endif
+            }
             close();
             report.status = JournalOpenStatus::IoError;
-            report.errorMessage = "Failed to truncate corrupt WAL tail";
+            report.errorMessage = "Failed to truncate corrupt WAL tail, err=" + std::to_string(truncErr);
+            Logger::instance().log(LogLevel::Error, "WAL", report.errorMessage);
             return report;
         }
         Logger::instance().log(LogLevel::Warn, "WAL",
@@ -664,9 +903,11 @@ JournalOpenReport WalletJournal::open(const std::string& dataDir) {
         rec.txId       = allocateTxId();
         rec.amount     = kDefaultBalance;
         if (appendRecordWriteAhead(rec) != TxStatus::Ok) {
+            const std::string detail = lastIoError_;
             close();
             report.status = JournalOpenStatus::IoError;
-            report.errorMessage = "Failed to initialize empty recovered WAL";
+            report.errorMessage = "Failed to initialize empty recovered WAL" +
+                                  (detail.empty() ? std::string() : (": " + detail));
             return report;
         }
     }
@@ -681,11 +922,22 @@ JournalOpenReport WalletJournal::open(const std::string& dataDir) {
     std::sort(orphanMatches.begin(), orphanMatches.end());
     for (uint64_t mid : orphanMatches) {
         const TxStatus st = refundBet(allocateTxId(), mid, RefundReason::CrashOrphanUnlock);
-        if (st == TxStatus::Ok) {
-            report.autoRefundedCount += 1;
-            Logger::instance().log(LogLevel::Warn, "WAL",
-                                   "Auto-refunded orphan locked bet for matchId=" + std::to_string(mid));
+        if (st != TxStatus::Ok) {
+            const std::string detail = lastIoError_.empty()
+                                           ? ("TxStatus=" + std::to_string(static_cast<int>(st)))
+                                           : lastIoError_;
+            Logger::instance().log(LogLevel::Error, "WAL",
+                                   "Auto-refund failed during WAL recovery for matchId=" +
+                                   std::to_string(mid) + ": " + detail);
+            close();
+            report.status = JournalOpenStatus::IoError;
+            report.errorMessage = "Auto-refund failed during WAL recovery for matchId=" +
+                                  std::to_string(mid) + ": " + detail;
+            return report;
         }
+        report.autoRefundedCount += 1;
+        Logger::instance().log(LogLevel::Warn, "WAL",
+                               "Auto-refunded orphan locked bet for matchId=" + std::to_string(mid));
     }
 
     return report;
@@ -710,7 +962,7 @@ int32_t WalletJournal::dailyReliefUsed(uint32_t dateYyyymmdd) const {
 }
 
 bool WalletJournal::canClaimRelief(uint32_t dateYyyymmdd) const {
-    if (!isOpen_ || corruptLocked_) return false;
+    if (!isOpen_ || corruptLocked_ || writePoisoned_) return false;
     const uint32_t day = (dateYyyymmdd == 0) ? currentLocalDateYyyymmdd() : dateYyyymmdd;
     if (balance_ >= kReliefThreshold) return false;
     if (activeEscrowCount() > 0) return false;
@@ -728,6 +980,7 @@ TxStatus WalletJournal::lockBet(uint64_t txId, uint64_t matchId, BetChoice choic
                                 int64_t stake, int32_t oddsTenths) {
     if (corruptLocked_) return TxStatus::CorruptJournal;
     if (!isOpen_) return TxStatus::JournalNotOpen;
+    if (writePoisoned_) return TxStatus::IoError;
     if (txId == 0 || matchId == 0) return TxStatus::InvalidAmount;
     if (committedTxIds_.count(txId) != 0) return TxStatus::DuplicateIgnored;
 
@@ -763,6 +1016,7 @@ TxStatus WalletJournal::settleBet(uint64_t txId, uint64_t matchId, int64_t payou
                                   uint32_t outcomeFlags) {
     if (corruptLocked_) return TxStatus::CorruptJournal;
     if (!isOpen_) return TxStatus::JournalNotOpen;
+    if (writePoisoned_) return TxStatus::IoError;
     if (txId == 0 || matchId == 0) return TxStatus::InvalidAmount;
     if (committedTxIds_.count(txId) != 0) return TxStatus::DuplicateIgnored;
 
@@ -788,6 +1042,7 @@ TxStatus WalletJournal::settleBet(uint64_t txId, uint64_t matchId, int64_t payou
 TxStatus WalletJournal::refundBet(uint64_t txId, uint64_t matchId, RefundReason reason) {
     if (corruptLocked_) return TxStatus::CorruptJournal;
     if (!isOpen_) return TxStatus::JournalNotOpen;
+    if (writePoisoned_) return TxStatus::IoError;
     if (txId == 0 || matchId == 0) return TxStatus::InvalidAmount;
     if (committedTxIds_.count(txId) != 0) return TxStatus::DuplicateIgnored;
 
@@ -813,6 +1068,7 @@ TxStatus WalletJournal::refundBet(uint64_t txId, uint64_t matchId, RefundReason 
 TxStatus WalletJournal::claimRelief(uint64_t txId, uint32_t dateYyyymmdd) {
     if (corruptLocked_) return TxStatus::CorruptJournal;
     if (!isOpen_) return TxStatus::JournalNotOpen;
+    if (writePoisoned_) return TxStatus::IoError;
     if (txId == 0) return TxStatus::InvalidAmount;
     if (committedTxIds_.count(txId) != 0) return TxStatus::DuplicateIgnored;
 

@@ -51,6 +51,24 @@
         "CMAKE_LINKER": "link.exe",
         "PIG_ENABLE_CRT_LEAK_CHECK": "ON"
       }
+    },
+    {
+      "name": "unix-release",
+      "displayName": "Unix Release (Makefiles)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/unix-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "unix-debug",
+      "displayName": "Unix Debug (Makefiles)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/unix-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     }
   ]
 }

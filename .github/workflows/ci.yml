@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  windows-msvc:
+    name: Windows (MSVC Release)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup MSVC Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Print Toolchain Info
+        shell: pwsh
+        run: |
+          cmake --version
+          ninja --version
+          (Get-Command cl.exe).Source
+
+      - name: Configure (msvc-release)
+        shell: pwsh
+        run: cmake --preset msvc-release
+
+      - name: Build (msvc-release)
+        shell: pwsh
+        run: |
+          cmake --build build/msvc-release --parallel
+          if (-not (Test-Path "build/msvc-release/PigCountryKill_v2.0.exe")) {
+            throw "Expected PigCountryKill_v2.0.exe to be built"
+          }
+
+      - name: Test (ctest)
+        shell: pwsh
+        run: ctest --test-dir build/msvc-release --output-on-failure -V
+
+  macos-clang:
+    name: macOS (Clang Release)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Print Toolchain Info
+        run: |
+          cmake --version
+          c++ --version
+
+      - name: Configure (unix-release)
+        run: cmake --preset unix-release
+
+      - name: Build (unix-release)
+        run: cmake --build build/unix-release --parallel
+
+      - name: Test (ctest)
+        run: ctest --test-dir build/unix-release --output-on-failure -V
+
+  ubuntu-gcc:
+    name: Ubuntu (GCC Release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Print Toolchain Info
+        run: |
+          cmake --version
+          c++ --version
+
+      - name: Configure (unix-release)
+        run: cmake --preset unix-release
+
+      - name: Build (unix-release)
+        run: cmake --build build/unix-release --parallel
+
+      - name: Test (ctest)
+        run: ctest --test-dir build/unix-release --output-on-failure -V

@@ -11,6 +11,11 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#else
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 #include "core/logger.h"
@@ -268,14 +273,113 @@ bool StatsStore::save(const std::string& dataDir) const {
     }
     return true;
 #else
-    std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
-    out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
-    out.flush();
-    if (!out.good()) return false;
-    out.close();
-    std::filesystem::rename(tmpPath, finalPath, ec);
-    return !ec;
+    const std::string tmpStr   = tmpPath.u8string();
+    const std::string finalStr = finalPath.u8string();
+    const std::string dirStr   = dirPath.u8string();
+
+    int fd = -1;
+    do {
+        fd = ::open(tmpStr.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, static_cast<mode_t>(0644));
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) {
+        const int e = errno;
+        Logger::instance().log(LogLevel::Error, "Stats",
+                               "StatsStore::save open tmp failed, errno=" + std::to_string(e) +
+                               " (" + std::strerror(e) + ")");
+        return false;
+    }
+
+    size_t writtenTotal = 0;
+    bool ok = true;
+    int ioErr = 0;
+    while (writtenTotal < buf.size()) {
+        ssize_t writtenNow = 0;
+        do {
+            writtenNow = ::write(fd, buf.data() + writtenTotal, buf.size() - writtenTotal);
+        } while (writtenNow < 0 && errno == EINTR);
+        if (writtenNow <= 0) {
+            ioErr = (writtenNow < 0) ? errno : EIO;
+            ok = false;
+            break;
+        }
+        writtenTotal += static_cast<size_t>(writtenNow);
+    }
+
+    if (ok) {
+        int syncRc = 0;
+        do {
+            syncRc = ::fsync(fd);
+        } while (syncRc < 0 && errno == EINTR);
+        if (syncRc < 0) {
+            ioErr = errno;
+            ok = false;
+        }
+    }
+
+    if (::close(fd) < 0 && ok) {
+        ioErr = errno;
+        ok = false;
+    }
+
+    if (!ok) {
+        ::unlink(tmpStr.c_str());
+        Logger::instance().log(LogLevel::Error, "Stats",
+                               "StatsStore::save write/fsync/close tmp failed, errno=" +
+                               std::to_string(ioErr) + " (" + std::strerror(ioErr) + ")");
+        return false;
+    }
+
+    if (::rename(tmpStr.c_str(), finalStr.c_str()) != 0) {
+        const int e = errno;
+        ::unlink(tmpStr.c_str());
+        Logger::instance().log(LogLevel::Error, "Stats",
+                               "StatsStore::save rename failed, errno=" + std::to_string(e) +
+                               " (" + std::strerror(e) + ")");
+        return false;
+    }
+
+    int dirFlags = O_RDONLY | O_CLOEXEC;
+#ifdef O_DIRECTORY
+    dirFlags |= O_DIRECTORY;
+#endif
+    int dirFd = -1;
+    do {
+        dirFd = ::open(dirStr.c_str(), dirFlags);
+    } while (dirFd < 0 && errno == EINTR);
+    if (dirFd >= 0) {
+        int dirSyncRc = 0;
+        do {
+            dirSyncRc = ::fsync(dirFd);
+        } while (dirSyncRc < 0 && errno == EINTR);
+        const int dirSyncErr = (dirSyncRc < 0) ? errno : 0;
+        ::close(dirFd);
+        if (dirSyncRc < 0 &&
+            dirSyncErr != EINVAL &&
+            dirSyncErr != EROFS &&
+            dirSyncErr != EOPNOTSUPP
+#if defined(ENOTSUP) && (ENOTSUP != EOPNOTSUPP)
+            && dirSyncErr != ENOTSUP
+#endif
+            ) {
+            Logger::instance().log(LogLevel::Error, "Stats",
+                                   "StatsStore::save parent directory fsync failed, errno=" +
+                                   std::to_string(dirSyncErr) + " (" + std::strerror(dirSyncErr) + ")");
+            return false;
+        }
+    } else {
+        const int e = errno;
+        if (e != EINVAL && e != EACCES && e != EOPNOTSUPP
+#if defined(ENOTSUP) && (ENOTSUP != EOPNOTSUPP)
+            && e != ENOTSUP
+#endif
+            ) {
+            Logger::instance().log(LogLevel::Error, "Stats",
+                                   "StatsStore::save open parent directory for fsync failed, errno=" +
+                                   std::to_string(e) + " (" + std::strerror(e) + ")");
+            return false;
+        }
+    }
+    return true;
 #endif
 }
 

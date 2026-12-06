@@ -7,6 +7,15 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 #include "core/logger.h"
 #include "core/state_hash.h"
 #include "core/versions.h"
@@ -23,11 +32,23 @@ namespace {
 using namespace pig;
 
 std::string makeTempDir(const std::string& tag) {
-    const std::filesystem::path base = std::filesystem::temp_directory_path() / ("pig_v2_test_" + tag);
+#ifdef _WIN32
+    const uint64_t pid = static_cast<uint64_t>(GetCurrentProcessId());
+#else
+    const uint64_t pid = static_cast<uint64_t>(::getpid());
+#endif
+    const std::filesystem::path base =
+        std::filesystem::temp_directory_path() / ("pig_v2_test_" + std::to_string(pid) + "_" + tag);
     std::error_code ec;
     std::filesystem::remove_all(base, ec);
     std::filesystem::create_directories(base, ec);
     return base.u8string();
+}
+
+std::vector<uint8_t> readFileRawBytes(const std::string& path) {
+    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+    if (!in) return {};
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
 void cleanupDir(const std::string& dir) {
@@ -155,8 +176,9 @@ void testWalletFsmIdempotencyReliefAndFaultRollback() {
     PIG_CHECK(wal.lockBet(wal.allocateTxId(), 101, BetChoice::Blue, 1000, 18) == TxStatus::InvalidStateTransition,
               "double lock on same matchId rejected");
 
-    // Write-Ahead 故障注入：模拟 WriteFile 失败/部分写入与 FlushFileBuffers 失败
+    // Write-Ahead 故障注入：模拟 WriteFile/write 失败/部分写入与 Flush/fsync 失败
     const uint64_t sizeBeforeFault = std::filesystem::file_size(std::filesystem::u8path(wal.journalPath()));
+    const std::vector<uint8_t> bytesBeforeFault = readFileRawBytes(wal.journalPath());
     const int64_t  balBeforeFault  = wal.balance();
     const uint64_t seqBeforeFault  = wal.lastSeqNo();
 
@@ -167,12 +189,16 @@ void testWalletFsmIdempotencyReliefAndFaultRollback() {
         const uint64_t failTx = wal.allocateTxId();
         const TxStatus st = wal.settleBet(failTx, 101, 3600);
         PIG_CHECK(st == TxStatus::IoError, "injected I/O fault must return IoError");
+        PIG_CHECK(!wal.isWritePoisoned(), "clean rollback must NOT poison handle");
+        PIG_CHECK(!wal.lastIoError().empty(), "I/O fault must record diagnostic error");
         PIG_CHECK(wal.balance() == balBeforeFault, "I/O fault must not mutate in-memory balance");
         PIG_CHECK(wal.lastSeqNo() == seqBeforeFault, "I/O fault must not advance seqNo");
         PIG_CHECK(wal.findEscrow(101)->state == MatchEscrowState::Locked,
                   "I/O fault must not transition escrow state");
         const uint64_t curSize = std::filesystem::file_size(std::filesystem::u8path(wal.journalPath()));
         PIG_CHECK(curSize == sizeBeforeFault, "I/O fault must truncate file cleanly back to prevSize");
+        PIG_CHECK(readFileRawBytes(wal.journalPath()) == bytesBeforeFault,
+                  "I/O fault rollback must preserve exact prior ledger bytes");
     }
     wal.setIoFaultModeForTest(JournalIoFaultMode::None);
 
@@ -233,6 +259,175 @@ void testWalletFsmIdempotencyReliefAndFaultRollback() {
 
     wal.close();
     cleanupDir(dir);
+}
+
+void testWalletExclusivityRollbackPoisonAndRecoveryErrors() {
+    // (a) 单写者独占锁：第二个并发打开者必须被拒绝且不得修改/截断账本；释放后重开成功
+    {
+        const std::string dir = makeTempDir("wallet_exclusivity");
+        WalletJournal wal1;
+        const auto rep1 = wal1.open(dir);
+        PIG_CHECK(rep1.status == JournalOpenStatus::CreatedFresh, "first opener creates WAL cleanly");
+        PIG_CHECK(wal1.lockBet(wal1.allocateTxId(), 701, BetChoice::Red, 1200, 18) == TxStatus::Ok,
+                  "first opener locks bet cleanly");
+
+        const uint64_t sizeBeforeSecond =
+            std::filesystem::file_size(std::filesystem::u8path(wal1.journalPath()));
+        const std::vector<uint8_t> bytesBeforeSecond = readFileRawBytes(wal1.journalPath());
+
+        WalletJournal wal2;
+        const auto rep2 = wal2.open(dir);
+        PIG_CHECK(rep2.status == JournalOpenStatus::IoError,
+                  "second concurrent opener must be rejected with IoError");
+        PIG_CHECK(!wal2.isOpen(), "rejected second opener must not be open");
+        PIG_CHECK(!rep2.errorMessage.empty(), "rejected second opener must report clear errorMessage");
+
+        const uint64_t sizeAfterSecond =
+            std::filesystem::file_size(std::filesystem::u8path(wal1.journalPath()));
+        PIG_CHECK(sizeAfterSecond == sizeBeforeSecond,
+                  "rejected second opener must not alter ledger size");
+        PIG_CHECK(readFileRawBytes(wal1.journalPath()) == bytesBeforeSecond,
+                  "rejected second opener must not alter ledger bytes");
+
+        // 首个持有者关闭后，第二个打开者应可顺利打开并自动退还托管
+        wal1.close();
+        const auto rep2Retry = wal2.open(dir);
+        PIG_CHECK(rep2Retry.status == JournalOpenStatus::Ok,
+                  "second opener succeeds after first holder closes");
+        PIG_CHECK(rep2Retry.autoRefundedCount == 1 && wal2.balance() == kDefaultBalance,
+                  "reopened ledger recovers orphan locked bet cleanly");
+        wal2.close();
+        cleanupDir(dir);
+    }
+
+    // (b) 写入/落盘失败且回滚也失败：毒化句柄拒绝后续写入，并同时记录/报告两层故障
+    {
+        const std::string dir = makeTempDir("wallet_rollback_poison");
+        WalletJournal wal;
+        PIG_CHECK(wal.open(dir).status == JournalOpenStatus::CreatedFresh, "open WAL for rollback poison test");
+        PIG_CHECK(wal.lockBet(wal.allocateTxId(), 801, BetChoice::Blue, 1500, 20) == TxStatus::Ok,
+                  "initial lockBet before rollback failure");
+
+        const uint64_t sizeBefore = std::filesystem::file_size(std::filesystem::u8path(wal.journalPath()));
+        const int64_t  balBefore  = wal.balance();
+        const uint64_t seqBefore  = wal.lastSeqNo();
+
+        Logger::instance().clearRing();
+        wal.setIoFaultModeForTest(JournalIoFaultMode::FailWritePartial);
+        wal.setRollbackFaultForTest(true);
+
+        const TxStatus failSt = wal.settleBet(wal.allocateTxId(), 801, 3000);
+        PIG_CHECK(failSt == TxStatus::IoError, "write+rollback failure returns IoError");
+        PIG_CHECK(wal.isWritePoisoned(), "rollback failure must poison WAL handle");
+        PIG_CHECK(wal.balance() == balBefore && wal.lastSeqNo() == seqBefore,
+                  "failed write+rollback must not mutate in-memory state");
+
+        const std::string err = wal.lastIoError();
+        const bool hasOrigLayer = (err.find("write(partial)") != std::string::npos ||
+                                   err.find("write/flush failed") != std::string::npos);
+        const bool hasRollbackLayer = (err.find("rollback failed") != std::string::npos);
+        PIG_CHECK(hasOrigLayer && hasRollbackLayer,
+                  "lastIoError must report BOTH original write/flush failure and rollback failure: " + err);
+
+        bool loggedBothLayers = false;
+        for (const auto& entry : Logger::instance().recentEntries()) {
+            if (entry.find("write/flush failed") != std::string::npos &&
+                entry.find("rollback failed") != std::string::npos) {
+                loggedBothLayers = true;
+                break;
+            }
+        }
+        PIG_CHECK(loggedBothLayers, "Logger must record BOTH original write/flush failure and rollback failure");
+
+        const uint64_t tornSize = std::filesystem::file_size(std::filesystem::u8path(wal.journalPath()));
+        PIG_CHECK(tornSize == sizeBefore + kWalletFrameSize / 2,
+                  "failed partial-write rollback leaves expected 32B torn tail untouched");
+
+        // 清除故障注入后，同一已毒化句柄必须继续拒绝后续事务且不触碰账本
+        wal.setIoFaultModeForTest(JournalIoFaultMode::None);
+        wal.setRollbackFaultForTest(false);
+        PIG_CHECK(wal.settleBet(wal.allocateTxId(), 801, 3000) == TxStatus::IoError,
+                  "poisoned handle must reject subsequent settleBet");
+        PIG_CHECK(wal.refundBet(wal.allocateTxId(), 801, RefundReason::ManualCancel) == TxStatus::IoError,
+                  "poisoned handle must reject subsequent refundBet");
+        PIG_CHECK(wal.lockBet(wal.allocateTxId(), 802, BetChoice::Red, 500, 18) == TxStatus::IoError,
+                  "poisoned handle must reject subsequent lockBet");
+        PIG_CHECK(!wal.canClaimRelief(20261206), "poisoned handle must disable relief claim");
+        PIG_CHECK(std::filesystem::file_size(std::filesystem::u8path(wal.journalPath())) == tornSize,
+                  "poisoned handle must never touch unknown-state ledger on subsequent calls");
+        PIG_CHECK(wal.balance() == balBefore && wal.lastSeqNo() == seqBefore,
+                  "poisoned handle rejections leave memory state unchanged");
+
+        // 关闭并重新打开：走现有尾部损坏截断与孤儿锁单退款恢复
+        wal.close();
+        WalletJournal walRecovered;
+        const auto recRep = walRecovered.open(dir);
+        PIG_CHECK(recRep.status == JournalOpenStatus::RecoveredTailCorruption,
+                  "reopen after rollback failure detects and recovers torn tail");
+        PIG_CHECK(recRep.truncatedTailBytes == kWalletFrameSize / 2,
+                  "reopen truncates exact 32B torn tail");
+        PIG_CHECK(recRep.autoRefundedCount == 1 && walRecovered.balance() == kDefaultBalance,
+                  "reopen auto-refunds locked bet and restores full balance");
+        PIG_CHECK(!walRecovered.isWritePoisoned(), "freshly reopened handle is not poisoned");
+        PIG_CHECK(walRecovered.lockBet(walRecovered.allocateTxId(), 803, BetChoice::Red, 500, 18) == TxStatus::Ok,
+                  "freshly reopened handle accepts new transactions");
+        walRecovered.close();
+        cleanupDir(dir);
+    }
+
+    // (c) 恢复阶段 (open) 的截断与自动退款写入失败均须如实返回 IoError
+    {
+        const std::string dir = makeTempDir("wallet_recovery_io_errors");
+        {
+            WalletJournal wal;
+            PIG_CHECK(wal.open(dir).status == JournalOpenStatus::CreatedFresh, "create WAL for recovery error test");
+            PIG_CHECK(wal.lockBet(wal.allocateTxId(), 901, BetChoice::Red, 1000, 18) == TxStatus::Ok,
+                      "write orphan lockBet for recovery error test");
+            const std::string jpath = wal.journalPath();
+            wal.close();
+            // 追加 11 字节尾部半帧
+            std::ofstream out(std::filesystem::u8path(jpath), std::ios::binary | std::ios::app);
+            const char junk[11] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+            out.write(junk, sizeof(junk));
+        }
+
+        // 1) 恢复截断失败 -> IoError
+        {
+            WalletJournal walTruncFail;
+            walTruncFail.setRollbackFaultForTest(true);
+            const auto rep = walTruncFail.open(dir);
+            PIG_CHECK(rep.status == JournalOpenStatus::IoError && !walTruncFail.isOpen(),
+                      "truncate failure during open() recovery must report IoError");
+            PIG_CHECK(!rep.errorMessage.empty(), "truncate failure during open() must include errorMessage");
+            walTruncFail.setRollbackFaultForTest(false);
+        }
+
+        // 2) 截断成功但孤儿自动退款写盘失败 -> IoError
+        {
+            WalletJournal walRefundFail;
+            walRefundFail.setIoFaultModeForTest(JournalIoFaultMode::FailWriteZero);
+            const auto rep = walRefundFail.open(dir);
+            PIG_CHECK(rep.status == JournalOpenStatus::IoError && !walRefundFail.isOpen(),
+                      "auto-refund write failure during open() recovery must report IoError");
+            PIG_CHECK(rep.errorMessage.find("Auto-refund failed") != std::string::npos,
+                      "auto-refund failure errorMessage must explain recovery write failure");
+            walRefundFail.setIoFaultModeForTest(JournalIoFaultMode::None);
+        }
+
+        // 3) 恢复故障解除后正常打开并自动退款成功
+        {
+            WalletJournal walOk;
+            const auto rep = walOk.open(dir);
+            PIG_CHECK(rep.status == JournalOpenStatus::Ok,
+                      "subsequent clean open() succeeds after prior tail truncation");
+            PIG_CHECK(rep.autoRefundedCount == 1 && walOk.balance() == kDefaultBalance,
+                      "orphan bet auto-refunded cleanly once I/O recovers");
+            walOk.close();
+        }
+        cleanupDir(dir);
+    }
+
+    std::cout << "WAL Contract | exclusivity lock + 3 fault rollbacks + rollback-poison + recovery I/O errors verified\n";
 }
 
 void testLegacyMigrationAndVersionedStats() {
@@ -477,6 +672,7 @@ int main() {
     testJournalFrameCodecAndCrc();
     testOddsAndIntegerPayoutMath();
     testWalletFsmIdempotencyReliefAndFaultRollback();
+    testWalletExclusivityRollbackPoisonAndRecoveryErrors();
     testLegacyMigrationAndVersionedStats();
     testPerGamblerRngIsolationAndB15DrawAndStepCapAbort();
     testCommentarySafetyAndRngIsolation();

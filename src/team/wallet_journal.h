@@ -128,7 +128,9 @@ public:
 
     bool isOpen() const { return isOpen_; }
     bool isCorruptLocked() const { return corruptLocked_; }
+    bool isWritePoisoned() const { return writePoisoned_; }
     const std::string& journalPath() const { return journalPath_; }
+    const std::string& lastIoError() const { return lastIoError_; }
 
     // 事务操作（全部严格先落盘 + FlushFileBuffers，成功后才提交内存状态）
     TxStatus lockBet(uint64_t txId, uint64_t matchId, BetChoice choice,
@@ -153,8 +155,9 @@ public:
     const MatchEscrow* findEscrow(uint64_t matchId) const;
     const std::vector<JournalRecord>& history() const { return history_; }
 
-    // 故障注入接口（仅用于测试 WriteFile 部分写入与 FlushFileBuffers 失败回滚）
+    // 故障注入接口（仅用于测试写入/落盘与回滚失败路径）
     void setIoFaultModeForTest(JournalIoFaultMode mode) { ioFaultMode_ = mode; }
+    void setRollbackFaultForTest(bool failRollback) { rollbackFaultForTest_ = failRollback; }
 
     static std::string defaultDataDir();
 
@@ -162,9 +165,10 @@ private:
     bool openNativeHandle(const std::string& path, bool createIfMissing, std::string* err);
     void closeNativeHandle();
     bool getFileSize(uint64_t& outSize) const;
-    bool truncateTo(uint64_t newSize) const;
+    bool truncateTo(uint64_t newSize, uint32_t* outSysErr = nullptr) const;
     bool readAllBytes(std::vector<uint8_t>& outBytes) const;
-    bool writeExactAndFlush(const uint8_t* data, size_t len, uint32_t* outWinErr);
+    bool writeExactAndFlush(const uint8_t* data, size_t len, uint32_t* outSysErr);
+    void handleWriteFailureRollback(uint64_t prevSize, const char* origStage, uint32_t origErr);
 
     TxStatus appendRecordWriteAhead(JournalRecord rec);
     void applyValidatedRecordInMemory(const JournalRecord& rec);
@@ -172,9 +176,15 @@ private:
 
     std::string dataDir_;
     std::string journalPath_;
+#ifdef _WIN32
     void*       nativeHandle_ = nullptr; // Win32 HANDLE (INVALID_HANDLE_VALUE -> nullptr)
-    bool        isOpen_       = false;
+#else
+    int         nativeFd_     = -1;      // POSIX fd (flock LOCK_EX held for lifetime)
+#endif
+    bool        isOpen_        = false;
     bool        corruptLocked_ = false;
+    bool        writePoisoned_ = false;
+    std::string lastIoError_;
 
     int64_t  balance_      = 0;
     uint64_t nextSeqNo_    = 1;
@@ -185,7 +195,8 @@ private:
     std::unordered_map<uint32_t, int32_t>     dailyRelief_;
     std::vector<JournalRecord>                history_;
 
-    JournalIoFaultMode ioFaultMode_ = JournalIoFaultMode::None;
+    JournalIoFaultMode ioFaultMode_          = JournalIoFaultMode::None;
+    bool               rollbackFaultForTest_ = false;
 };
 
 } // namespace pig
