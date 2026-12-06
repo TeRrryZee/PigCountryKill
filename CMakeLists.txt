@@ -1,9 +1,20 @@
 cmake_minimum_required(VERSION 3.20)
-project(PigCountryKill VERSION 2.0.0 LANGUAGES CXX RC)
+project(PigCountryKill VERSION 2.0.0 LANGUAGES CXX)
+if(WIN32)
+    enable_language(RC)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(CheckCXXCompilerFlag)
+find_package(Threads REQUIRED)
+
+if(NOT MSVC)
+    check_cxx_compiler_flag("-finput-charset=UTF-8" PIG_HAS_FINPUT_CHARSET_UTF8)
+    check_cxx_compiler_flag("-fexec-charset=UTF-8" PIG_HAS_FEXEC_CHARSET_UTF8)
+endif()
 
 option(PIG_ENABLE_ASAN "Enable AddressSanitizer (MSVC /fsanitize=address)" OFF)
 option(PIG_ENABLE_CRT_LEAK_CHECK "Enable MSVC Debug CRT memory leak checkpoint assertions" OFF)
@@ -21,8 +32,13 @@ function(pig_apply_warnings target_name)
         endif()
     else()
         target_compile_options(${target_name} PRIVATE
-            -Wall -Wextra -Wshadow -Werror=overflow
-            -finput-charset=UTF-8 -fexec-charset=UTF-8)
+            -Wall -Wextra -Wshadow -Werror=overflow)
+        if(PIG_HAS_FINPUT_CHARSET_UTF8)
+            target_compile_options(${target_name} PRIVATE -finput-charset=UTF-8)
+        endif()
+        if(PIG_HAS_FEXEC_CHARSET_UTF8)
+            target_compile_options(${target_name} PRIVATE -fexec-charset=UTF-8)
+        endif()
         if(CMAKE_BUILD_TYPE STREQUAL "Debug")
             target_compile_definitions(${target_name} PRIVATE _GLIBCXX_ASSERTIONS)
         endif()
@@ -42,6 +58,7 @@ add_library(pig_core STATIC
     src/core/game_skills.cpp
 )
 target_include_directories(pig_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(pig_core PUBLIC Threads::Threads)
 pig_apply_warnings(pig_core)
 
 # ==================== AI 策略库 ====================
