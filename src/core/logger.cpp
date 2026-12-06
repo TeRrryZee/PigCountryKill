@@ -27,7 +27,7 @@ std::string formatTimestamp() {
 #else
     localtime_r(&now, &tmBuf);
 #endif
-    char buf[32];
+    char buf[80];
     std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d:%02d",
                   tmBuf.tm_year + 1900, tmBuf.tm_mon + 1, tmBuf.tm_mday,
                   tmBuf.tm_hour, tmBuf.tm_min, tmBuf.tm_sec);
